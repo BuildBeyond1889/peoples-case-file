@@ -30,6 +30,8 @@ def main():
     cp = configparser.ConfigParser()
     cp.read_string('[s]\n' + open(os.path.join(os.path.dirname(REPO), 'private', 'settings.ini'), encoding='utf-8-sig').read())
     pub = os.path.join(cp['s'].get('data_dir') or os.path.join(os.path.dirname(REPO), 'data'), 'publish')
+    # D: may be an external drive; Git refuses folders it thinks another user owns unless told it's safe
+    git('config', '--global', '--add', 'safe.directory', pub.replace('\\', '/'), check=False)
     if not os.path.isdir(os.path.join(pub, '.git')):
         git('init', '-q', cwd=pub)
         git('remote', 'add', 'origin', REMOTE, cwd=pub)

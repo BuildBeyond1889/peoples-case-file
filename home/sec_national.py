@@ -184,6 +184,7 @@ COUNTRIES = ['United States', 'USA', 'U.S.', 'Canada', 'Mexico', 'Brazil', 'Arge
              'Democratic Republic of the Congo', 'Sudan', 'South Sudan', 'Ethiopia', 'Uganda', 'Rwanda', 'Mali', 'Burkina Faso', 'Guinea',
              'Papua New Guinea', 'Fiji', 'Marshall Islands', 'Liberia', 'Labuan', 'Macau', 'Delaware, USA']
 JURS = sorted(set(US_STATES + COUNTRIES), key=len, reverse=True)
+JUR_SET = {j.lower() for j in JURS}
 JUR_END = re.compile(r'^(.{3,200}?)[\s,;:\-–—\t(]+(?:a |an )?(' + '|'.join(re.escape(j) for j in JURS) +
                      r')(?:\s+(?:corporation|limited liability company|limited partnership|general partnership|partnership|company|trust|statutory trust))?\s*\)?\s*[.;]?\s*$', re.I)
 PAREN = re.compile(r'^(.{3,200}?)\s*\(([^()]{2,60})\)\s*[.;]?$')
@@ -213,11 +214,13 @@ def parse_subsidiaries(raw):
             m = PAREN.match(name) or JUR_END.match(name)
             if m:
                 name, jur = m.group(1), m.group(2)
-        name = re.sub(r'^[\s\-•·*\d.)]+(?=[A-Za-z])', '', name).strip(' ,;:-–—*')
+        name = re.sub(r'^[\s\-\u2022\u00b7*]*(\(?\d{1,3}[.)]\s+)?', '', name).strip(' ,;:-\u2013\u2014*')
         name = re.sub(r'\s*\(?\d{1,3}(\.\d+)?%\)?.*$', '', name).strip(' ,;:')
         jur = re.sub(r'\s*\d{1,3}(\.\d+)?%.*$', '', jur).strip(' ,;:()')
         if len(jur) > 60 or jur == name:
             jur = ''
+        if name.lower() in JUR_SET:   # a country / state heading, not a company
+            continue
         if not (3 <= len(name) <= 160) or not re.search(r'[A-Za-z]{2}', name) or HEADERS.match(name):
             continue
         if len(name.split()) > 14:   # a sentence, not a company name
