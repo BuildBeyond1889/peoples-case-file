@@ -397,7 +397,8 @@ def insiders(ciks):
     got = 0
     for qq in quarters():
         zp = os.path.join(DATA, f'{qq}_form345.zip')
-        if not download(f'{SEC}/files/structureddata/data/form-345-data-sets/{qq}_form345.zip', zp, max_age_days=3650):
+        if not any(download(f'{SEC}/files/{d}/data/insider-transactions-data-sets/{qq}_form345.zip', zp, max_age_days=3650)
+                   for d in ('datastandardsinnovation', 'structureddata')):
             log('  no insider data set for', qq)
             continue
         try:
