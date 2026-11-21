@@ -27,11 +27,7 @@ def main():
         sys.exit('Collector stopped with an error - see the log in the data folder. Nothing was published.')
     if '--no-publish' in args:
         return
-    cp = configparser.ConfigParser()
-    cp.read_string('[s]\n' + open(os.path.join(os.path.dirname(REPO), 'private', 'settings.ini'), encoding='utf-8-sig').read())
-    pub = os.path.join(cp['s'].get('data_dir') or os.path.join(os.path.dirname(REPO), 'data'), 'publish')
-    # D: may be an external drive; Git refuses folders it thinks another user owns unless told it's safe
-    git('config', '--global', '--add', 'safe.directory', pub.replace('\\', '/'), check=False)
+    pub = os.path.join(os.path.dirname(REPO), 'publish')   # next to repo\ on C:; git could not write on the D: drive
     if not os.path.isdir(os.path.join(pub, '.git')):
         git('init', '-q', cwd=pub)
         git('remote', 'add', 'origin', REMOTE, cwd=pub)

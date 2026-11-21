@@ -16,7 +16,7 @@ What it builds, for every US-listed public company (SEC company_tickers_exchange
 It links all of that to what is already on the map (families by exact name, mines by MSHA ID).
 
 Every raw SEC document it reads is kept on the data drive with a SHA-256 (the project's archive copy).
-Output goes to <data_dir>/publish/sec; run.py pushes it to the repo's sec-data branch (data stays out of main),
+Output goes to <PC folder>/publish/sec (the big raw archive stays on the data drive); run.py pushes it to the repo's sec-data branch (data stays out of main),
 and the daily site build copies it to site/sec/.
 
 Rules (same as the rest of the project): public records only; companies and officials in their corporate
@@ -60,7 +60,7 @@ def settings():
 CFG = settings()
 DATA = os.path.join(CFG.get('data_dir') or os.path.join(os.path.dirname(REPO), 'data'), 'sec')
 RAW = os.path.join(DATA, 'raw')
-OUT = os.path.join(os.path.dirname(DATA), 'publish', 'sec')   # published to the sec-data branch by run.py
+OUT = os.path.join(os.path.dirname(REPO), 'publish', 'sec')   # small; pushed to the sec-data branch by run.py (git won't write on the D: drive)
 for d in (DATA, RAW, os.path.join(DATA, 'logs')):
     os.makedirs(d, exist_ok=True)
 UA = 'PeoplesCaseFile ' + CFG['contact_email'].strip()
