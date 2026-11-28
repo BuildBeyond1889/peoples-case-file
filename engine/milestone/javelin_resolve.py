@@ -1,9 +1,10 @@
 """Javelin identity resolution: record the Companies House accounts evidence, then merge MSHA controller 0178863
 into UK company 09489516 (reversible, audited)."""
 import json
+import os
 import sys
 
-sys.path.insert(0, r'C:\Users\Luker\Documents\peoples-case-file\repo')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # repo root
 from engine.__main__ import open_store  # noqa: E402
 from engine.resolve import ingest  # noqa: E402
 from engine.sources.base import Ident, Record, Rel  # noqa: E402

@@ -53,7 +53,7 @@ name → candidates (with reasons) → one TPC ID → every source's records →
 ## Running it (Lu's PC, from the `repo` folder)
 
 ```
-python -m engine build                 # ~all SEC companies + pilot data → D:\pcf-data\engine\tpc.sqlite
+python -m engine build                 # ~all SEC companies + pilot data → E:\pcf-data\engine\tpc.sqlite
 python -m engine search Bluegrass Natural Resources
 python -m engine show TPC-00000074
 python -m engine when TPC-00000074 2015-06-01
@@ -210,15 +210,33 @@ These are corporate associations as filed. They say nothing about legal responsi
 
 Unresolved: a third "Uniper SE" record (HRB90094, court not stated) is a probable candidate only; Dorado is not in GLEIF and the Puerto Rico registry was not checked; the accounts name an individual as ultimate controlling party, which is not stored.
 
-**Data locations.**
-- Project: `D:\peoples-case-file\`: repo, publish, private, scripts. It moved from `C:\Users\...\Documents` on Nov 28.
-- Data: `D:\pcf-data\`.
-- Milestone backup: `D:\pcf-data\engine\milestones\engine-v1.0-corporate-identity.sqlite`. Its SHA-256 is in the `.sha256` file next to it; it was restore-checked for integrity and counts.
-- Long loads on the external USB drive are seek-bound, about 20 records/s once the store passes 1 GB. Run them on a working copy on the internal SSD: `TPC_STORE=C:\pcf-work\tpc.sqlite`, about 1,000–2,000 records/s. Copy the result back with the SQLite backup API. `scripts\overnight.py` does exactly this.
+**State registries (lookup index, loaded Nov 27–28 2026).** Each file was re-parsed after import and matched row for row against `states_index.sqlite` (integrity ok):
+
+| State | Source rows | Rejected (no number or name) | Repeated registry numbers, kept once | Unique entities |
+|---|---|---|---|---|
+| CO | 3,142,085 | 1 | 0 | 3,142,084 |
+| NY | 4,288,274 | 1 | 0 | 4,288,273 |
+| OR | 1,593,752 | 0 | 1,022,405 (one row per associated name) | 571,347 |
+| CT | 1,310,261 | 0 | 18 | 1,310,243 |
+| TX | 3,553,590 | 0 | 31 | 3,553,559 (franchise-tax permit holders only) |
+| **Total** | **13,887,962** | **2** | **1,022,454** | **12,865,506** |
+
+**Release verification (Nov 28 2026).**
+- `audit`: 0 errors; 1 warning kept as filed (71 agency records with end before start). Reproducibility: two independent builds hash identically.
+- Penalties: 137,209 cases, one fact and one `EPA_CASE` identifier each. Store totals equal the raw `CASE_PENALTIES` file counted once per case: $16,422,577,775.01 federal, $924,627,784.94 state/local. Summing per facility instead would give $35.8B federal (the double count the case rule prevents).
+- Tests: 51 passed, 0 skipped, including the real-data benchmark (`TPC_BENCH=1`).
+- The state-import run's final summary query was stopped by hand after every state had committed (its exit code in `overnight.log` reflects that); the counts above were re-derived independently.
+
+**Storage architecture and locations (from Nov 28 2026).**
+- Working drive `E:` (internal 2 TB SATA SSD, TPC only): project `E:\peoples-case-file\` (repo, private, publish, scripts) and data `E:\pcf-data\` (`data_dir` in `private\settings.ini`).
+- `E:\pcf-data\engine\`: `tpc.sqlite` (canonical store), `states_index.sqlite` and `uk_index.sqlite` (separate lookup indexes, never merged into the canonical store), `bulk\` (raw downloads with manifests), `milestones\`, `backups\`, `reports\`.
+- Backup drive `D:` (external USB HDD): the previous copies under `D:\peoples-case-file\` and `D:\pcf-data\`, kept as backups; milestone snapshots should always have a copy here.
+- Milestone backup: `milestones\engine-v1.0-corporate-identity.sqlite`. Its SHA-256 is in the `.sha256` file next to it; it was restore-checked for integrity and counts.
+- Never run long loads against a USB hard drive: once a store passes ~1 GB it is seek-bound (about 20–250 records/s). On the SSD expect ~1,000–2,000 records/s. `TPC_STORE` can point any command at another copy of the store.
 
 ### Blockers
 - Companies House company-data product unavailable (Nov 27); UK names come from the API and PSC rows.
-- Only KY plus five free state registries; DE detail is paid.
+- Only KY plus five free state registries (12.9M entities); DE detail is paid; TX is franchise-tax data, not a Secretary of State registry.
 - CourtListener and foreign litigation are not engine plug-ins yet.
 - Website doesn't read the engine yet (`tpc-entity-1` export is ready).
 
@@ -231,7 +249,7 @@ Unresolved: a third "Uniper SE" record (HRB90094, court not stated) is a probabl
 | KY Secretary of State | Public records |
 
 ### Operations
-- Project lives in `D:\peoples-case-file\`; data on `D:\pcf-data\engine\`: `tpc.sqlite` (canonical store), `uk_index.sqlite`, `bulk\` (downloads with manifests), `backups\`, `live\` (site JSON cache).
+- Project lives in `E:\peoples-case-file\`; data on `E:\pcf-data\engine\`: `tpc.sqlite` (canonical store), `uk_index.sqlite`, `bulk\` (downloads with manifests), `backups\`, `live\` (site JSON cache).
 - Keys stay in `private\settings.ini` (outside the repo) and are never printed.
 - Two processes can't write to `tpc.sqlite` at once. Commands wait up to 2 minutes for a lock. `uk-import` doesn't touch it.
 - Performance: matching needed indexes on every entity foreign key. The first national build ran 37 minutes for 500 companies; after the fix, 120 companies take 3.4 seconds.
