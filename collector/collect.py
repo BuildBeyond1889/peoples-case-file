@@ -65,21 +65,33 @@ def fetch(url, params=None, headers=None, timeout=300):
     return url, body
 
 
+# Sources whose raw pages must never enter the public archive (everything under archive/ is published to a
+# public GitHub release). Kentucky SOS profile and officer pages carry more filing detail (street addresses,
+# incorporators, organizers) than the site publishes. Only their SHA-256, size, URL and pull time are recorded.
+# collector/check_public_archive.py fails the build if one of these pages reaches a release asset.
+WITHHELD_SOURCES = {'ky-sos': 'Kentucky SOS raw pages are not published; SHA-256 recorded only (D1 correction, 2026-11-28)'}
+
+
 def archive(source, name, url, body):
-    """Save raw bytes exactly as received, plus provenance in manifest.json."""
+    """Save raw bytes exactly as received, plus provenance in manifest.json.
+    For WITHHELD_SOURCES only the provenance is written, never the bytes."""
     d = os.path.join(ARCHIVE, source, TODAY)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, name)
-    if not os.path.exists(path):  # never overwrite a snapshot
+    withheld = WITHHELD_SOURCES.get(source)
+    if not withheld and not os.path.exists(path):  # never overwrite a snapshot
         with open(path, 'wb') as f:
             f.write(body)
     man_path = os.path.join(d, 'manifest.json')
     man = json.load(open(man_path)) if os.path.exists(man_path) else []
     if not any(m['file'] == name for m in man):
-        man.append({'file': name, 'url': url, 'pulled_utc': dt.datetime.utcnow().isoformat() + 'Z',
-                    'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body)})
+        entry = {'file': name, 'url': url, 'pulled_utc': dt.datetime.utcnow().isoformat() + 'Z',
+                 'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body)}
+        if withheld:
+            entry['withheld'] = withheld
+        man.append(entry)
         json.dump(man, open(man_path, 'w'), indent=1)
-    return path
+    return None if withheld else path
 
 
 # ---------------------------------------------------------------- MSHA ----
@@ -2054,7 +2066,9 @@ def archive_index():
             continue
         for m in json.load(open(mp)):
             files.append({'source': src, 'file': m['file'], 'url': m['url'], 'pulled_utc': m['pulled_utc'],
-                          'sha256': m['sha256'], 'bytes': m['bytes'], 'path': f'archive/{src}/{TODAY}/{m["file"]}'})
+                          'sha256': m['sha256'], 'bytes': m['bytes'],
+                          'path': 'withheld from the public archive (SHA-256 only)' if m.get('withheld') else f'archive/{src}/{TODAY}/{m["file"]}',
+                          **({'withheld': m['withheld']} if m.get('withheld') else {})})
     return {'as_of': TODAY, 'release': {'tag': tag, 'asset': asset, 'page': f'{RELEASE_BASE}/tag/{tag}',
                                         'download': f'{RELEASE_BASE}/download/{tag}/{asset}',
                                         'note': 'If the archive is larger than 1.9 GB it is split into .part00, .part01... files; join them before extracting. '

@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Fail if raw Kentucky Secretary of State pages would be published.
+
+Everything under archive/ goes into a public GitHub release. Kentucky SOS profile and officer pages
+must never be in it (D1 correction, 2026-11-28): only their SHA-256 is recorded, in manifest.json.
+
+Checks a .tar.gz (the real release asset) or a directory, by path AND by content, so a page saved
+under another source name or file name is still caught. Prints counts and paths only, never contents.
+
+    python collector/check_public_archive.py raw-2026-12-01.tar.gz    # exit 1 if anything is found
+"""
+import os
+import re
+import sys
+import tarfile
+
+WITHHELD_DIRS = {'ky-sos'}
+# Strings that only appear in pages served by the Kentucky SOS business search.
+MARKERS = (b'sosbes.sos.ky.gov', b'BusSearchNProfile', b'web.sos.ky.gov')
+PAGE_NAME = re.compile(r'^profile-\d+(-[^/]+)?\.html?$', re.I)   # profile-<ctr>.html, profile-<ctr>-<button>.html
+SCAN_LIMIT = 50_000_000   # bytes; larger files are bulk agency downloads
+
+
+def problem(path, read):
+    """Return a reason string if this archive member must not be published, else None."""
+    parts = path.replace('\\', '/').split('/')
+    base = parts[-1]
+    if base == 'manifest.json':
+        return None   # provenance only (URL, time, SHA-256); allowed
+    if WITHHELD_DIRS & set(parts):
+        return 'file under a withheld source folder'
+    if PAGE_NAME.match(base):
+        return 'file named like a Kentucky SOS profile/officer page'
+    data = read()
+    if data is not None and any(m in data for m in MARKERS):
+        return 'content from the Kentucky SOS business search'
+    return None
+
+
+def check_tar(path):
+    found = []
+    with tarfile.open(path, 'r:*') as t:
+        for m in t:
+            if not m.isfile():
+                continue
+            read = lambda: t.extractfile(m).read() if m.size <= SCAN_LIMIT else None
+            why = problem(m.name, read)
+            if why:
+                found.append((m.name, why))
+    return found
+
+
+def check_dir(root):
+    found = []
+    for d, _, files in os.walk(root):
+        for f in files:
+            p = os.path.join(d, f)
+            def read(p=p):
+                return open(p, 'rb').read() if os.path.getsize(p) <= SCAN_LIMIT else None
+            why = problem(os.path.relpath(p, os.path.dirname(root)), read)
+            if why:
+                found.append((os.path.relpath(p, os.path.dirname(root)).replace('\\', '/'), why))
+    return found
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    bad = []
+    for target in argv:
+        bad += check_dir(target) if os.path.isdir(target) else check_tar(target)
+    if bad:
+        for p, why in bad[:50]:
+            print(f'::error title=Public archive blocked::{p}: {why}')
+        print(f'BLOCKED: {len(bad)} file(s) that must not be published were found in {", ".join(argv)}. '
+              'Nothing was uploaded. See collector/check_public_archive.py.')
+        return 1
+    print(f'Public archive check passed: no Kentucky SOS raw pages in {", ".join(argv)}.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

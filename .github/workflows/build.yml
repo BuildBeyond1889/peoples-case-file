@@ -33,6 +33,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test that raw Kentucky SOS pages stay out of public archives
+        run: python -m unittest collector/test_public_archive.py
       - name: Reuse the live data (site-only change)
         if: steps.mode.outputs.mode == 'site'
         run: python collector/reuse_live.py
@@ -68,10 +70,12 @@ jobs:
           TAG="archive-$(date -u +%Y-%m)"
           FILE="raw-$(date -u +%Y-%m-%d).tar.gz"
           tar -czf "$FILE" archive
+          # blocks the upload (and fails the build) if a raw Kentucky SOS page is in the asset
+          python collector/check_public_archive.py "$FILE"
           # release assets must be under 2 GiB: split big archives into numbered parts
           if [ "$(stat -c%s "$FILE")" -gt 1900000000 ]; then split -b 1900m -d "$FILE" "$FILE.part"; rm "$FILE"; fi
           sha256sum "$FILE"* > "$FILE.sha256"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Raw archive $TAG" --notes "Unmodified public-record snapshots with SHA-256 manifests. Never edited after upload."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Raw archive $TAG" --notes "Public-record snapshots with SHA-256 manifests, never edited after upload except for corrections recorded in these notes. Kentucky SOS raw pages are not published (SHA-256 only)."
           gh release upload "$TAG" "$FILE"* --clobber
       - uses: actions/configure-pages@v5
       - name: Add national SEC data (built on Lu's PC, sec-data branch)
