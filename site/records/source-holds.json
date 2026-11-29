@@ -1,0 +1,26 @@
+{
+  "_about": "Source holds (decision D9 and later). A held source is not contacted by the collector, nothing derived from it enters public data files, and its raw files never enter the public release archive. Applied at build time by collector/source_holds.py (through collector/privacy.py apply/check and collector/check_public_archive.py). Never delete entries: change status and add to history. This file is public.",
+  "items": [
+    {
+      "id": "HOLD-MI-mienviro-2026-11-29",
+      "source": "mi-mienviro",
+      "name": "Michigan EGLE MiEnviro Portal public notices",
+      "hosts": ["mienviro.michigan.gov"],
+      "status": "active",
+      "placed": "2026-11-29",
+      "decision": "D9 temporary source hold (Lu, 2026-11-29)",
+      "reason": "Michigan's website terms restrict scripted access and copying or display without permission, and the portal's robots.txt disallows automated access. TPC is holding this source while that is reviewed. No legal finding has been made.",
+      "public_note": "Michigan public notices are paused while we review the state website's terms of use. You can search current notices directly on the state's MiEnviro Portal.",
+      "covers": ["collector requests", "comments.json items", "archive index entries", "public release archive files", "evidence packs and exports built from these"],
+      "lift_when": [
+        "written permission from the State of Michigan (EGLE or DTMB) for automated access and display, or legal review concluding that the terms do not bar this use",
+        "the access method and any conditions recorded in the Source Rights Register",
+        "contact-name fields checked so that no private individual is shown",
+        "Lu approves lifting the hold in writing (dated)"
+      ],
+      "history": [
+        {"date": "2026-11-29", "action": "Hold placed. Collector requests, public data items and future archive files blocked. Existing raw files copied to restricted storage; historical release assets inventoried, not changed."}
+      ]
+    }
+  ]
+}

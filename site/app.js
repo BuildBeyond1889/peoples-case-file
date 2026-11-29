@@ -496,6 +496,10 @@
     el.innerHTML = Object.entries(pendingData.areas || {}).map(([aid, a]) => {
       const items = a.items || [];
       const open = items.filter((i) => i.open);
+      if (a.hold) {   // D9 source hold: nothing from the held source is shown; residents search the official portal themselves
+        const portal = aid === 'flint-mi' ? '<a class="rlink" href="https://mienviro.michigan.gov/ncore/external/publicnotice/search" target="_blank" rel="noopener">Michigan EGLE public notices (official site)</a>' : '';
+        return `<div class="parea"><div class="parea-h"><b>${esc(a.label)}</b><span class="muted-s">Paused</span>${portal}</div><p class="muted-s">${esc(a.hold.note || 'Paused while the source terms are reviewed.')}</p></div>`;
+      }
       return `<div class="parea"><div class="parea-h"><b>${esc(a.label)}</b><span class="muted-s">${a.error ? 'Source not reachable this run' : `${num(items.length)} pending · ${num(open.length)} at a comment stage`}</span>${a.source ? `<a class="rlink" href="${esc(a.source.url)}" target="_blank" rel="noopener">${esc(a.source.name)}</a>` : ''}</div>
         ${items.length ? `<ol class="hist">${items.slice(0, 8).map((i) => pendingRow(i, [])).join('')}</ol>${items.length > 8 ? `<details><summary>${num(items.length - 8)} more</summary><ol class="hist">${items.slice(8).map((i) => pendingRow(i, [])).join('')}</ol></details>` : ''}` : `<p class="muted-s">${a.error ? '' : 'Nothing pending right now.'}</p>`}</div>`;
     }).join('') + `<p class="note">Stages come from the state’s own tracking system and change daily. Always check the official notice for the deadline. Not legal advice.</p>`;

@@ -16,6 +16,7 @@ import tarfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import privacy  # noqa: E402
+import source_holds  # noqa: E402  (D9 source holds)
 
 WITHHELD_DIRS = {'ky-sos'}
 # Strings that only appear in pages served by the Kentucky SOS business search.
@@ -32,6 +33,8 @@ def problem(path, read):
         return None   # provenance only (URL, time, SHA-256); allowed
     if WITHHELD_DIRS & set(parts):
         return 'file under a withheld source folder'
+    if len(parts) >= 3 and parts[0] == 'archive' and (why := source_holds.archive_reason(parts[1])):
+        return why                                       # D9: raw file of a source on hold
     if len(parts) >= 4 and parts[0] == 'archive' and (why := privacy.archive_withheld(parts[1], base)):
         return why                                       # D6: raw file covered by a privacy suppression
     if PAGE_NAME.match(base):
@@ -39,6 +42,8 @@ def problem(path, read):
     data = read()
     if data is not None and any(m in data for m in MARKERS):
         return 'content from the Kentucky SOS business search'
+    if data is not None and any(d.encode() in data for x in source_holds.load() for d in x.get('hosts', [])):
+        return 'content from a source on hold'
     return None
 
 

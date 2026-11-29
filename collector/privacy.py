@@ -26,6 +26,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import source_holds  # noqa: E402  (D9 source holds are applied in the same pass)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUPPRESSIONS = os.path.join(ROOT, 'site', 'records', 'suppressions.json')
 
@@ -250,12 +253,22 @@ def apply_dirs(dirs, items=None, log=print):
     if errs := validate(items):
         raise SystemExit('suppressions.json is invalid: ' + '; '.join(errs))
     total = {s['id']: 0 for s in items}
+    holds = source_holds.load()
+    held = 0
     for p in public_files(dirs):
         name = os.path.basename(p)
-        if not _wanted(name, items):
+        if not holds and not _wanted(name, items):
             continue
         data = json.load(open(p, encoding='utf-8'))
         changed = False
+        if holds:
+            h = source_holds.scrub_file(data, holds)
+            held += h
+            changed = changed or h > 0
+        if not _wanted(name, items):
+            if changed:
+                json.dump(data, open(p, 'w', encoding='utf-8'), separators=(',', ':'))
+            continue
         if name == 'registry.json':
             data, changed = public_registry(data), True
         c = apply_suppressions(data, name, items)
@@ -265,6 +278,8 @@ def apply_dirs(dirs, items=None, log=print):
             json.dump(data, open(p, 'w', encoding='utf-8'), separators=(',', ':'))
     for k, v in total.items():
         log(f'suppression {k}: {v} record(s) {"matched" if v else "NOT FOUND (check the match)"}')
+    for x in holds:
+        log(f'source hold {x["id"]}: active ({held} held-source item(s) removed this pass)')
     return total
 
 
@@ -273,11 +288,16 @@ def check_dirs(dirs, items=None):
     with its fields present. Returns a list of strings without record values."""
     items = load_suppressions() if items is None else items
     probs = []
+    holds = source_holds.load()
     for p in public_files(dirs):
         name = os.path.basename(p)
-        if not _wanted(name, items):
+        if not holds and not _wanted(name, items):
             continue
         data = json.load(open(p, encoding='utf-8'))
+        if holds and (left := source_holds.problems(data, holds)):
+            probs.append(f'{name}: {len(left)} item(s) from a source on hold (first at {left[0]})')
+        if not _wanted(name, items):
+            continue
         if name == 'registry.json':
             probs += [f'{name}: KY org {o}: {why}' for o, why in registry_problems(data)]
         probe = copy.deepcopy(data)

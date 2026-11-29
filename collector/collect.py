@@ -35,6 +35,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import privacy  # noqa: E402  (D2/D6 publication rules)
+import source_holds  # noqa: E402  (D9 source holds)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCHIVE = os.path.join(ROOT, 'archive')
@@ -81,7 +82,8 @@ def archive(source, name, url, body):
     d = os.path.join(ARCHIVE, source, TODAY)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, name)
-    withheld = WITHHELD_SOURCES.get(source) or privacy.archive_withheld(source, name)   # D1, D6
+    withheld = (WITHHELD_SOURCES.get(source) or privacy.archive_withheld(source, name)          # D1, D6
+                or source_holds.archive_reason(source))                                             # D9 holds
     if not withheld and not os.path.exists(path):  # never overwrite a snapshot
         with open(path, 'wb') as f:
             f.write(body)
@@ -1809,6 +1811,12 @@ def comments(mines, facilities):
                                   'ky_mine_permit': (m.group(1) + m.group(2)) if m else None, 'agency_id': x.get('AgencyId'),
                                   'url': f"{KY_ESEARCH}agencydetails?agencyid={x.get('AgencyId')}",
                                   'comment_to': 'DOWPublicNotice@ky.gov' if (x.get('Program') or '') in ('Wastewater', 'Water Quality', 'Water Resources', 'Drinking Water') else None})
+            elif a['state'] == 'MI' and (held := source_holds.hold_for_source('mi-mienviro')):
+                # D9 hold: no request to MiEnviro, nothing derived from it (site/records/source-holds.json)
+                out['areas'][aid] = {'label': a['label'], 'source': None, 'items': [],
+                                     'hold': {'id': held['id'], 'note': held.get('public_note', '')}}
+                log(f'Comments {aid}: source on hold ({held["id"]}); not contacted')
+                continue
             elif a['state'] == 'MI':
                 src = {'name': 'Michigan EGLE, MiEnviro Portal public notices', 'url': 'https://mienviro.michigan.gov/ncore/external/publicnotice/search'}
                 url, body = fetch(MI_NOTICES, {'includeMetadataInResponse': 'false'}, headers={'Accept': 'application/json'}, timeout=120)
@@ -2086,6 +2094,8 @@ def write_json(name, obj):
 
 
 def main():
+    if held := source_holds.install_guard():                 # D9: no request reaches a held host
+        log('Source holds active:', ', '.join(h['id'] for h in held))
     layers, report = {}, {}
     feats, families = [], []
     try:
