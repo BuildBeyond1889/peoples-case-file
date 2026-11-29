@@ -33,6 +33,9 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import privacy  # noqa: E402  (D2/D6 publication rules)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARCHIVE = os.path.join(ROOT, 'archive')
 OUT = os.path.join(ROOT, 'site', 'data')
@@ -78,7 +81,7 @@ def archive(source, name, url, body):
     d = os.path.join(ARCHIVE, source, TODAY)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, name)
-    withheld = WITHHELD_SOURCES.get(source)
+    withheld = WITHHELD_SOURCES.get(source) or privacy.archive_withheld(source, name)   # D1, D6
     if not withheld and not os.path.exists(path):  # never overwrite a snapshot
         with open(path, 'wb') as f:
             f.write(body)
@@ -2155,7 +2158,7 @@ def main():
     if feats:
         try:
             reg = registry(families, feats)
-            write_json('registry.json', reg)
+            write_json('registry.json', privacy.public_registry(reg))   # D2: individual/unclear agents withheld
             report['registry'] = {'names': len(reg['by_name']), 'found': reg['matched']}
         except Exception as e:
             log('Registry failed:', repr(e))

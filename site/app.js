@@ -161,14 +161,19 @@
 
   // ---- Right of reply + corrections (static JSON in site/records/, edited by hand from GitHub issues) ----
   const REPO = 'https://github.com/BuildBeyond1889/peoples-case-file';
-  let replyLog = { items: [] }, corrLog = { items: [] };
+  let replyLog = { items: [] }, corrLog = { items: [] }, privLog = { items: [] };
   const recLoaded = Promise.all([
     getJSON('records/replies.json').then((d) => (replyLog = d)).catch(() => {}),
     getJSON('records/corrections.json').then((d) => (corrLog = d)).catch(() => {}),
+    getJSON('records/suppressions.json').then((d) => (privLog = d)).catch(() => {}),
   ]);
+  // Privacy suppressions (D6). The data files are already filtered at build time; this only explains it on the page.
+  const privActive = (k) => (privLog.items || []).filter((x) => x.record && recKey(x.record.kind, x.record.id) === k && ['temporary', 'confirmed'].includes(x.status));
+  const privNote = (k) => privActive(k).length ? `<p class="note">Some details of this record are withheld for privacy (${privActive(k).map((x) => esc(x.id)).join(', ')}). <a href="#corrections">Privacy log</a></p>` : '';
   const recKey = (kind, id) => `${kind}:${id}`;
   function issueUrl(tpl, kind, id, name) {
-    const q = new URLSearchParams({ template: tpl + '.yml', title: (tpl === 'reply' ? 'Reply: ' : 'Correction: ') + (name || recKey(kind, id)), record: recKey(kind, id), page: location.href });
+    const title = (tpl === 'reply' ? 'Reply: ' : 'Correction: ') + (name || recKey(kind, id));
+    const q = new URLSearchParams({ template: tpl + '.yml', title, record: recKey(kind, id), page: location.href });
     return `${REPO}/issues/new?${q}`;
   }
   // Replies and corrections for one record, plus the two links. Safe to call before the logs load (they're tiny and load first).
@@ -180,6 +185,7 @@
     return `<div class="recact">
       ${reps.map((r) => `<div class="reply"><p class="eyebrow">RESPONSE FROM ${esc((r.from || '').toUpperCase())}${r.role ? ' · ' + esc(r.role.toUpperCase()) : ''} · ${esc(r.date || '')}</p><p class="rtext">${esc(r.text || '')}</p><p class="muted-s">Published as submitted${r.verified ? ' · sender confirmed by ' + esc(r.verified) : ''}${r.issue ? ` · <a href="${esc(r.issue)}" target="_blank" rel="noopener">original</a>` : ''}</p></div>`).join('')}
       ${cors.map((c) => `<div class="corr"><p class="eyebrow">CORRECTED ${esc(c.date || '')}</p><p class="muted-s">Was: ${esc(c.was || '')}<br>Now: ${esc(c.now || '')}${c.why ? '<br>Why: ' + esc(c.why) : ''}</p></div>`).join('')}
+      ${privNote(k)}
       <p class="recl"><a href="${esc(issueUrl('correction', kind, id, name))}" target="_blank" rel="noopener">Something wrong? Request a correction</a><a href="${esc(issueUrl('reply', kind, id, name))}" target="_blank" rel="noopener">Named here? Publish a reply</a></p>
     </div>`;
   }
@@ -283,13 +289,15 @@
       <div class="fp-crumb"><a href="#">Home</a> / <span>Corrections and replies</span></div>
       <header><p class="eyebrow">ACCOUNTABILITY GOES BOTH WAYS</p><h1 class="serif">Corrections and replies</h1>
       <p class="lede2">Every fix we make is listed here, permanently. Companies, agencies and officials named on this site can publish a reply next to their record.</p></header>
-      <div class="btns"><a class="btn primary" href="${REPO}/issues/new?template=correction.yml" target="_blank" rel="noopener">Request a correction</a><a class="btn" href="${REPO}/issues/new?template=reply.yml" target="_blank" rel="noopener">Publish a reply</a><a class="btn" href="#how">How this works</a></div>
+      <div class="btns"><a class="btn primary" href="${REPO}/issues/new?template=correction.yml" target="_blank" rel="noopener">Request a correction</a><a class="btn" href="${REPO}/issues/new?template=reply.yml" target="_blank" rel="noopener">Publish a reply</a><a class="btn" href="#how-privacy">Privacy</a><a class="btn" href="#how">How this works</a></div>
       <article><h2>How it works</h2><ul>
         <li><b>Corrections:</b> anyone can point out a mistake. We check it against the public record. If it holds up, we fix it and list it here: what it said, what it says now, and why.</li>
         <li><b>Replies:</b> if your organization is named, your statement appears next to the record, as written, with the date. We only remove personal details and abuse, and we confirm the sender first.</li>
         <li><b>Nothing is deleted from this log.</b></li>
-        <li>Both forms are on GitHub (a free account is needed). Each record on the site has its own links, which fill in the record for you.</li>
+        <li><b>Privacy:</b> the correction and reply forms are public, so please never put a home address, phone number or other personal detail in them. A private contact for privacy requests is being set up and isn't available yet. What we withhold is listed below. <a href="#how-privacy">More</a></li>
+        <li>Both forms are on GitHub (a free account is needed) and are public. Each record on the site has its own links, which fill in the record for you.</li>
       </ul></article>
+      <article><h2>Privacy log</h2>${(privLog.items || []).length ? `<ul class="corrlog">${[...privLog.items].sort((a, b) => String(b.received || '').localeCompare(String(a.received || ''))).map((x) => `<li><span class="when">${esc(x.received || '')} · PRIVACY ${esc(x.id || '')} · ${esc((x.status || '').toUpperCase())}</span><b>${esc(recKey(x.record?.kind, x.record?.id))}</b><span>${x.scope === 'record' ? 'Whole record withheld from public pages and files (source record kept)' : 'Withheld: ' + esc((x.fields || []).join(', '))}${x.category ? ' · ' + esc(x.category) : ''}</span>${x.acknowledged ? `<span class="muted-s">Acknowledged ${esc(x.acknowledged)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted-s">No privacy requests yet. What was withheld is listed here; the withheld detail and the person who asked never are.</p>'}</article>
       <article><h2>Log</h2>${all.length ? `<ul class="corrlog">${all.map((x) => `<li><span class="when">${esc(x.date || '')} · ${x.t === 'c' ? 'CORRECTION' : 'REPLY FROM ' + esc((x.from || '').toUpperCase())}</span><b>${esc(x.record?.name || recKey(x.record?.kind, x.record?.id))}</b>${x.t === 'c' ? `<span>Was: ${esc(x.was || '')}</span><span>Now: ${esc(x.now || '')}</span>${x.why ? `<span class="muted-s">Why: ${esc(x.why)}</span>` : ''}` : `<span>${esc(x.text || '')}</span>`}${x.issue ? `<a href="${esc(x.issue)}" target="_blank" rel="noopener">Original request</a>` : ''}</li>`).join('')}</ul>` : '<p class="muted-s">No corrections or replies yet. This log starts with the public launch.</p>'}</article>
     </div>`;
   }
@@ -635,10 +643,14 @@
   function regCard({ asName, r }) {
     const bad = /^B/.test(r.standing || ''), inactive = /^I/.test(r.status || '');
     return `<div class="par-card"><p class="eyebrow">${esc(asName)} · KENTUCKY RECORD</p>
-      <div class="par-ent"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.legal_name || asName)}</a>
+      <div class="par-ent"><b>${esc(r.legal_name || asName)}</b>
         <span class="when">KY org ${esc(r.org_number || '?')} · ${esc(r.type || '')}${r.home_state ? ' · formed in ' + esc(r.home_state) : ''}${r.office_city ? ' · office ' + esc(r.office_city) : ''}</span></div>
       <div class="par-tags"><span class="${inactive ? 'hot' : ''}">${esc(r.status || 'status ?')}</span><span class="${bad ? 'hot' : ''}">Standing: ${esc(r.standing || '?')}</span>${r.last_annual_report ? `<span>Last annual report ${esc(r.last_annual_report)}</span>` : ''}</div>
-      ${r.agent_is_state ? '<p class="note hot">No registered agent of its own: the Secretary of State is listed as its agent, which usually means the company stopped keeping a legal contact in Kentucky.</p>' : r.agent ? `<p class="muted-s">Registered agent: ${esc(r.agent)}</p>` : ''}
+      ${r.agent_is_state ? '<p class="note hot">No registered agent of its own: the Secretary of State is listed as its agent, which usually means the company stopped keeping a legal contact in Kentucky.</p>'
+        : r.agent_kind === 'entity' && r.agent ? `<p class="muted-s">Registered agent: ${esc(r.agent)} (a company that accepts legal papers for this one; it does not own, control or run it)</p>`
+        : r.agent_kind === 'withheld' ? '<p class="muted-s">Registered agent: an individual, or not clearly a company. Not shown, for privacy.</p>' : ''}
+      ${r.org_number ? privNote(recKey('kysos', r.org_number)) : ''}
+      ${r.url ? `<p class="muted-s src-warn">Source: the Kentucky Secretary of State's own page for this company. It is the state's page, not ours, and it may show details we withhold here, such as registered agents' names and addresses. <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Open the state's record ↗</a></p>` : ''}
       ${r.officers?.length ? `<ol class="hist par">${r.officers.map((o) => `<li><span class="lbl2">${esc(o.title)}${o.when === 'initial' ? ' · at founding' : ''}</span><b>${esc(o.name)}</b></li>`).join('')}</ol>` : '<p class="muted-s">No officers, directors or members listed in the filing.</p>'}
       ${r.hidden_admin ? `<p class="note">${num(r.hidden_admin)} administrative role${r.hidden_admin === 1 ? '' : 's'} (secretary, assistant, organizer) held by individuals not shown.</p>` : ''}</div>`;
   }
@@ -1103,7 +1115,7 @@
     for (const i of rec.pending || []) add(`State pending action: ${i.name}`, i.url, i.stage_date);
     for (const a of rec.money_awards || []) add(`USAspending: ${a.recipient}`, a.url, a.date);
     for (const c of rec.court_cases || []) add(`Court docket: ${c.case}`, c.url, c.filed);
-    for (const r of rec.registry || []) add(`Kentucky business record: ${r.legal_name}`, r.url, r.pulled);
+    for (const r of rec.registry || []) add(`Kentucky business record: ${r.legal_name} (the state's own page; it may show details withheld in this pack, such as registered agents' names and addresses)`, r.url, r.pulled);
     for (const l of rec.lei_records || []) add(`GLEIF: ${l.legal_name}`, l.url, '');
     return out;
   }

@@ -1,0 +1,19 @@
+{
+  "_about": "Privacy suppressions log (decision D6). Every privacy or takedown request gets an entry, whatever the outcome. Never delete entries: change status and add to history. Never write the withheld value, the requester's identity or any personal detail here. This file is public. Applied to every public JSON file at build time by collector/privacy.py. Procedure: docs/PRIVACY-TAKEDOWN.md.",
+  "_shape": {
+    "id": "P-0001 (next free number)",
+    "received": "YYYY-MM-DD (request received)",
+    "acknowledged": "YYYY-MM-DD (target: within 72 hours of received)",
+    "record": {"kind": "mine|family|facility|tri|water|kysos|site", "id": "official ID"},
+    "scope": "field = blank named fields of one record | record = remove the whole record from public outputs (source data is kept)",
+    "fields": ["field names to withhold (field scope)"],
+    "category": "residential-address | personal-contact | individual-name | other-personal | not-personal",
+    "match": {"file": "public data file name, e.g. registry.json, or *", "key": "field that identifies the record", "value": "its value"},
+    "status": "requested | temporary | confirmed | declined | lifted  (only temporary and confirmed are applied)",
+    "review_by": "YYYY-MM-DD (temporary suppressions: decide within 30 days)",
+    "archive_assets": "release assets checked or replaced, with asset IDs and SHA-256 (see the policy)",
+    "history": [{"date": "YYYY-MM-DD", "action": "what was decided or done, without personal details"}],
+    "issue": "GitHub issue URL, if the request came that way"
+  },
+  "items": []
+}

@@ -33,8 +33,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test that raw Kentucky SOS pages stay out of public archives
-        run: python -m unittest collector/test_public_archive.py
+      - name: Test publication rules (archive exclusion, registered agents, privacy suppressions)
+        run: python -m unittest discover -s collector -p 'test_*.py'
       - name: Reuse the live data (site-only change)
         if: steps.mode.outputs.mode == 'site'
         run: python collector/reuse_live.py
@@ -45,6 +45,9 @@ jobs:
           COURTLISTENER_TOKEN: ${{ secrets.COURTLISTENER_TOKEN }}
           LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
         run: python collector/collect.py
+      - name: Apply privacy rules to the built data (before anything is uploaded)
+        if: always()
+        run: python collector/privacy.py apply site/data
       - name: Run report
         if: always()
         run: |
@@ -84,6 +87,10 @@ jobs:
             mkdir -p site/sec && git archive FETCH_HEAD sec | tar -x -C site --strip-components=0
             echo "SEC data: $(cat site/sec/meta.json)" >> "$GITHUB_STEP_SUMMARY"
           else echo "no sec-data branch yet" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Apply privacy rules to everything published (registered agents, suppressions.json)
+        run: |
+          python collector/privacy.py apply site/data site/sec
+          python collector/privacy.py check site/data site/sec
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

@@ -14,6 +14,9 @@ import re
 import sys
 import tarfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import privacy  # noqa: E402
+
 WITHHELD_DIRS = {'ky-sos'}
 # Strings that only appear in pages served by the Kentucky SOS business search.
 MARKERS = (b'sosbes.sos.ky.gov', b'BusSearchNProfile', b'web.sos.ky.gov')
@@ -29,6 +32,8 @@ def problem(path, read):
         return None   # provenance only (URL, time, SHA-256); allowed
     if WITHHELD_DIRS & set(parts):
         return 'file under a withheld source folder'
+    if len(parts) >= 4 and parts[0] == 'archive' and (why := privacy.archive_withheld(parts[1], base)):
+        return why                                       # D6: raw file covered by a privacy suppression
     if PAGE_NAME.match(base):
         return 'file named like a Kentucky SOS profile/officer page'
     data = read()
