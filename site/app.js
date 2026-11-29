@@ -865,7 +865,8 @@
       ${timingHtml(mo, M, epaLinks)}
       ${(mo.awards.length || mo.cases.length) ? `<section class="fp-time"><h2 class="serif">Money and courts</h2>
         <p class="muted-s">Found by searching each company name. Counted only when the name matches exactly (ignoring LLC, Inc…); each award shows the recipient’s state.${mo.similar ? ' ' + num(mo.similar) + ' similar-name results were left out.' : ''} Check each record before relying on it.</p>
-        ${mo.awards.length ? `<details open><summary>Federal money (${num(mo.awards.length)} largest awards)</summary><ol class="hist">${mo.awards.slice(0, 12).map((a) => `<li><b>${usd(a.amount)}</b> ${esc(a.group.replace(/s$/, ''))} · ${esc(a.agency || '')}<span class="when">${esc(a.recipient)}${a.state ? ' (' + esc(a.state) + ')' : ''} · ${esc(a.date || '')}${a.what ? ' · ' + esc(a.what) : ''} ${a.url ? `· <a href="${esc(a.url)}" target="_blank" rel="noopener">USAspending</a>` : ''}</span></li>`).join('')}</ol></details>` : ''}
+        ${mo.awards.length ? `<details open><summary>Federal money (${num(mo.awards.length)} largest awards)</summary><ol class="hist">${mo.awards.slice(0, 12).map((a) => `<li><b>${usd(a.amount)}</b> ${esc(a.group.replace(/s$/, ''))} · ${esc(a.agency || '')}<span class="when">${esc(a.recipient)}${a.state ? ' (' + esc(a.state) + ')' : ''} · ${esc(a.date || '')}${a.what ? ' · ' + esc(a.what) : ''} ${a.url ? `· <a href="${esc(a.url)}" target="_blank" rel="noopener">USAspending</a>` : ''}</span></li>`).join('')}</ol>
+          <p class="note">Source: USAspending.gov${money?.as_of ? ', accessed ' + esc(money.as_of) : ''}. Some recipient business names and addresses in USAspending data come from Dun &amp; Bradstreet, Inc.</p></details>` : ''}
         ${mo.cases.length ? `<details open><summary>Court dockets naming these companies (${num(mo.cases.length)} of the latest searched; ${num(mo.mentions)} more only mention the name)</summary><ol class="hist">${mo.cases.slice(0, 12).map((c) => `<li><b>${esc(c.case)}</b>${c.bankruptcy ? ' <span class="hot">bankruptcy court</span>' : ''}<span class="when">${esc(c.court || c.court_id)} · filed ${esc(c.filed || '?')}${c.nature ? ' · ' + esc(c.nature) : ''} ${c.url ? `· <a href="${esc(c.url)}" target="_blank" rel="noopener">docket</a>` : ''}</span></li>`).join('')}</ol></details>` : ''}
       </section>` : ''}
       ${parentsHtml(f, opList, isPerson)}
@@ -945,7 +946,7 @@
         ${topRec.length ? `<div><h3 class="fp-sub">Where the PAC money went</h3><ol class="hist">${topRec.map(([r, a]) => `<li><b>${esc(r)}</b><span class="when">${usd(a)} in recent cycles</span></li>`).join('')}</ol>
           <p class="note">From the PAC’s own FEC reports. Recipients are candidates and political committees, in their public roles.</p></div>` : ''}
         ${mo.lobby.length ? `<div><h3 class="fp-sub">What they lobbied on</h3><ol class="hist">${Object.entries(issues).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([i, n]) => `<li><b>${esc(i)}</b><span class="when">${num(n)} report${n === 1 ? '' : 's'}</span></li>`).join('')}</ol>
-          <p class="note">Lobbying firms: ${firms.slice(0, 5).map(esc).join(', ')}${firms.length > 5 ? '…' : ''}. Source: federal Lobbying Disclosure Act reports (lda.gov), matched by exact client name.</p></div>` : ''}
+          <p class="note">Lobbying firms: ${firms.slice(0, 5).map(esc).join(', ')}${firms.length > 5 ? '…' : ''}. Source: federal Lobbying Disclosure Act reports (lda.gov), matched by exact client name${money?.as_of ? ', accessed ' + esc(money.as_of) : ''}. The Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the data have been retrieved from LDA.gov.</p></div>` : ''}
       </div></section>`;
   }
 

@@ -221,9 +221,24 @@ def validate(items):
     return errs
 
 
+# Raw EPA files that carry named contacts for water systems and TRI facilities (administrator names, contact
+# e-mails, phone and fax numbers, contact address lines). The site never shows these fields, so the raw files are
+# kept out of the public archive (SHA-256 only in manifest.json). EPA contact correction, 2026-11-29.
+CONTACT_FILES = (
+    ('echo-sdwa', 'SDWA_latest_downloads.zip'),   # SDWA_PUB_WATER_SYSTEMS.csv: ADMIN_NAME, EMAIL_ADDR, PHONE_NUMBER...
+    ('envirofacts', 'sdwis-city-*.json'),          # WATER_SYSTEM rows: admin_name, email_addr, phone_number...
+    ('envirofacts', 'sdwis-ws-*.json'),
+    ('envirofacts', 'tri-*.json'),                 # tri_facility rows: asgn_public_contact, ..._email, ..._phone
+)
+CONTACT_REASON = 'raw EPA file with named contact details; SHA-256 recorded only (EPA contact correction, 2026-11-29)'
+
+
 def archive_withheld(source, name, items=None):
-    """Reason string if an active suppression says this raw file must not enter the public archive, else None.
-    Raw files are never edited; a whole file is either published unmodified or withheld (SHA-256 only)."""
+    """Reason string if this raw file must not enter the public archive (EPA contact files, or an active
+    suppression), else None. Raw files are never edited; a whole file is either published unmodified or withheld
+    (SHA-256 only)."""
+    if any(source == s and fnmatch.fnmatch(name, f) for s, f in CONTACT_FILES):
+        return CONTACT_REASON
     items = load_suppressions() if items is None else items
     for s in items:
         if s.get('status') not in ACTIVE:

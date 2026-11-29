@@ -111,5 +111,51 @@ class GuardCatchesLeaks(Base):
         self.assertEqual(chk.main([self.tarball()]), 0)
 
 
+# Made-up EPA rows with the same field names as the real contact files (no real values).
+SDWIS_WS = b'[{"pwsid":"XX0000001","pws_name":"EXAMPLE WATER","admin_name":"X","email_addr":"x@example.invalid","phone_number":"0"}]'
+TRI_FAC = b'[{"tri_facility_id":"00000XMPLC1ROAD","facility_name":"EXAMPLE CO","asgn_public_contact":"X","asgn_public_contact_email":"x@example.invalid"}]'
+SDWIS_GEO = b'[{"pwsid":"XX0000001","county_served":"EXAMPLE","zip_code_served":"00000"}]'
+
+
+class CollectorWithholdsEpaContacts(Base):
+    """EPA contact correction, 2026-11-29: raw files with named water-system / TRI contacts are SHA-256 only."""
+    def collect_like_a_run(self):
+        collect.archive('echo-sdwa', 'SDWA_latest_downloads.zip', 'https://echo.epa.gov/files/echodownloads/SDWA_latest_downloads.zip', b'PK zip')
+        collect.archive('envirofacts', 'sdwis-ws-XX0000001.json', 'u', SDWIS_WS)
+        collect.archive('envirofacts', 'sdwis-city-harlan-ky-HARLAN.json', 'u', SDWIS_WS)
+        collect.archive('envirofacts', 'tri-harlan-ky.json', 'u', TRI_FAC)
+        collect.archive('envirofacts', 'sdwis-geo-harlan-ky.json', 'u', SDWIS_GEO)
+        collect.archive('envirofacts', 'sdwis-viol-XX0000001.json', 'u', b'[]')
+
+    def test_contact_files_withheld_others_kept(self):
+        self.collect_like_a_run()
+        tar = self.tarball()
+        names = self.names(tar)
+        d = f'archive/envirofacts/{collect.TODAY}/'
+        self.assertIn(d + 'sdwis-geo-harlan-ky.json', names)
+        self.assertIn(d + 'sdwis-viol-XX0000001.json', names)
+        for bad in ('sdwis-ws-', 'sdwis-city-', 'tri-', 'SDWA_latest'):
+            self.assertFalse([n for n in names if bad in n], names)
+        self.assertEqual(chk.check_tar(tar), [])
+        man = json.load(open(os.path.join(collect.ARCHIVE, 'envirofacts', collect.TODAY, 'manifest.json')))
+        held = {m['file'] for m in man if m.get('withheld')}
+        self.assertEqual(held, {'sdwis-ws-XX0000001.json', 'sdwis-city-harlan-ky-HARLAN.json', 'tri-harlan-ky.json'})
+        self.assertEqual(len(man), 5)
+
+    def test_guard_blocks_contact_files_by_path_and_content(self):
+        g = GuardCatchesLeaks('test_clean_archive_passes')
+        g.setUp()
+        try:
+            g.assertBlocked('envirofacts/2026-01-01/sdwis-ws-XX0000001.json', b'[]')        # by path
+            g.tearDown(); g.setUp()
+            g.assertBlocked('echo-sdwa/2026-01-01/SDWA_latest_downloads.zip', b'PK')         # by path
+            g.tearDown(); g.setUp()
+            g.assertBlocked('misc/2026-01-01/renamed.json', TRI_FAC)                          # by content
+            g.tearDown(); g.setUp()
+            g.assertBlocked('misc/2026-01-01/renamed2.json', SDWIS_WS)
+        finally:
+            g.tearDown()
+
+
 if __name__ == '__main__':
     unittest.main()
