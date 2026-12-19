@@ -503,7 +503,7 @@ def echo_facilities(area_id, bbox):
     qid = json.loads(body).get('Results', {}).get('QueryID')
     if not qid:
         log('ECHO: no QueryID; response keys:', list(json.loads(body).get('Results', {}).keys()))
-        return []
+        raise RuntimeError(f'EPA ECHO gave no QueryID for {area_id}')
     feats, page = [], 1
     while page <= 50:
         params = {'output': 'JSON', 'qid': qid, 'pageno': page}
@@ -523,6 +523,8 @@ def echo_facilities(area_id, bbox):
         if not facs:
             break
         page += 1
+    if not feats:   # both pilot areas have hundreds of sites: an empty answer is EPA failing quietly, not "none here"
+        raise RuntimeError(f'EPA ECHO returned no facilities for {area_id}')
     for x in feats:
         x['properties']['flag_count'] = len(x['properties']['flags'])  # flat copy for map styling
     return feats

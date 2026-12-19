@@ -49,5 +49,21 @@ class AreaFallback(unittest.TestCase):
         self.assertIn('not_inspected', [f['code'] for f in fe[0]['properties']['flags']])
 
 
+class EmptyAnswer(unittest.TestCase):
+    """EPA sometimes answers 200 with no facilities; that must count as a failure so the fallback runs."""
+    def test_empty_answer_raises(self):
+        import json
+        answers = iter([json.dumps({'Results': {'QueryID': '7'}}), json.dumps({'Results': {'Facilities': []}})])
+        old_fetch, old_archive, old_cols = collect.fetch, collect.archive, collect.echo_columns
+        collect.fetch = lambda url, params=None, **k: (url, next(answers).encode())
+        collect.archive = lambda *a, **k: None
+        collect.echo_columns = lambda: ''
+        try:
+            with self.assertRaises(RuntimeError):
+                collect.echo_facilities('flint-mi', collect.AREAS['flint-mi']['bbox'])
+        finally:
+            collect.fetch, collect.archive, collect.echo_columns = old_fetch, old_archive, old_cols
+
+
 if __name__ == '__main__':
     unittest.main()
