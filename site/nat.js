@@ -23,6 +23,7 @@
     if (!cache.has(f)) cache.set(f, T.getJSON('nat/c/' + f + '.json').then((d) => {
       d.fac = d.fac.map((r) => obj(meta.cols.fac, r)); d.mines = d.mines.map((r) => obj(meta.cols.mines, r));
       d.tri = d.tri.map((r) => obj(meta.cols.tri, r)); d.water = d.water.map((r) => obj(meta.cols.water, r));
+      d.ej = meta.cols.ej && d.ej ? d.ej.map((r) => obj(meta.cols.ej, r)) : [];
       return d;
     }).catch((err) => { cache.delete(f); throw err; }));
     return cache.get(f);
@@ -192,6 +193,24 @@
   };
   NAT.flyTo = async (f) => { await NAT.load(); const c = byFips[f]; if (c) T.map.jumpTo({ center: [c.lon, c.lat], zoom: Math.max(8.2, 11.5 - Math.log2(Math.max(c.radius_km, 5) / 5)) }); };
 
+  // ------------------------------------------------------------ Open EJ Score (national) ----
+  // Our own open formula, NOT EPA's EJScreen. Built per Census block group by collector/national.py.
+  const bgName = (g) => `Block group ${g.slice(11)}, tract ${String(Number(g.slice(5, 9)))}${g.slice(9, 11) === '00' ? '' : '.' + g.slice(9, 11)}`;
+  const EJN = [['p_sites', 'Problem sites nearby', 'w_sites', (x) => `${n(x.n_sites)} flagged EPA site${x.n_sites === 1 ? '' : 's'}${x.n_high ? ` (${n(x.n_high)} high priority)` : ''} within 3 miles`],
+    ['p_tri', 'Toxic releases', 'w_tri', (x) => x.n_tri ? `${lbs(x.tri_lbs)} (weighted) from ${n(x.n_tri)} reporter${x.n_tri === 1 ? '' : 's'} within 3 miles` : 'no reporter within 3 miles'],
+    ['p_mines', 'Mine safety citations', 'w_mines', (x) => x.n_mines ? `${n(x.mine_cit)} citations, 5 yrs (weighted), ${n(x.n_mines)} mine${x.n_mines === 1 ? '' : 's'} within 3 miles` : 'no cited mine within 3 miles'],
+    ['p_vuln', 'Vulnerability (income, age)', 'w_vuln', (x) => x.low_income_pct == null ? 'no Census estimate' : `${x.low_income_pct}% below twice the poverty line · ${x.age_pct}% under 5 or over 64`]];
+  const ejW = () => ({ w_sites: meta.ej_weights.sites, w_tri: meta.ej_weights.tri, w_mines: meta.ej_weights.mines, w_vuln: meta.ej_weights.vuln });
+  function ejRow(x, st) {
+    const w = ejW(), top = (x.p_score || 0) >= 80;
+    return `<li data-t="${e(bgName(x.geoid).toLowerCase())}"><details><summary><span>${e(bgName(x.geoid))} <span class="muted-s">about ${n(x.pop)} people</span></span>
+      <span class="count ${top ? 'hot' : ''}">${x.score == null ? 'no score' : `${x.score}/100${top ? ` · top fifth in ${e(st)}` : ''}`}</span></summary>
+      <div class="ejparts">${EJN.map(([k, name, wk, txt]) => `<div class="ejpart"><span>${e(name)}${x[k] == null ? ' <i class="muted-s">(not available in this state)</i>' : ''} <i class="muted-s">weight ${w[wk]}</i></span>
+        <span class="ejbar"><i style="width:${x[k] == null ? 0 : Math.max(1, x[k])}%"></i></span><span class="mono-s">${x[k] == null ? '—' : T.ord(x[k]) + ' pct in ' + e(st)} · ${e(txt(x))}</span></div>`).join('')}
+        <div class="ejpart"><span>Drinking water, discharges over limits <i class="muted-s">(not in the national score yet)</i></span></div></div>
+      <p class="muted-s">Higher than ${x.p_score == null ? '—' : x.p_score + '%'} of neighborhoods in ${e(st)}. Distances are from the block group's 2020 population center. <a href="https://data.census.gov/profile?g=1500000US${e(x.geoid)}" target="_blank" rel="noopener">Census profile</a></p></details></li>`;
+  }
+
   // ------------------------------------------------------------ county page ----
   function summary(c, d) {
     const k = d.counts, s = [], pl = (x, one, many) => n(x) + ' ' + (x === 1 ? one : many);
@@ -201,13 +220,14 @@
     if (k.epa_flagged > k.epa_high) s.push(`${n(k.epa_flagged - k.epa_high)} ${k.epa_high ? 'more have' : 'have'} lower-priority flags, such as repeated violations answered only with warning letters.`);
     if (k.mines) s.push(`MSHA lists ${n(k.mines)} mines here (${n(k.mines_active)} active), with ${n(k.mine_citations)} safety citations over the years.`);
     if (k.tri) s.push(`${n(k.tri)} facilities reported ${lbs(k.tri_lbs)} of toxic chemical releases in ${e(meta.sources.tri.year)} (on site, and sent elsewhere for disposal).`);
+    if (k.ej_block_groups) s.push(k.ej_top_fifth ? `${pl(k.ej_top_fifth, 'neighborhood', 'neighborhoods')} (about ${n(k.ej_top_fifth_people)} people) ${k.ej_top_fifth === 1 ? 'is' : 'are'} in ${e(c.state)}’s top fifth on our Open EJ Score, which counts these records near where people live alongside income and age.` : `None of its ${pl(k.ej_block_groups, 'neighborhood', 'neighborhoods')} is in ${e(c.state)}’s top fifth on our Open EJ Score.`);
     if (k.water_systems) s.push(`${n(k.water_systems)} community water systems serve the county${k.water_health_last5 ? `, with ${pl(k.water_health_last5, 'health-based violation', 'health-based violations')} in the last 5 years` : ', with no health-based violations on record in the last 5 years'}.`);
     return s.join(' ');
   }
   const LIMIT = 150;
   function table(rows, head, rowFn, id) {
     if (!rows.length) return '<p class="muted-s">None on record.</p>';
-    return `${rows.length > 12 ? `<input type="search" class="ffilter" data-filter="${id}" placeholder="Filter by name or town">` : ''}
+    return `${rows.length > 12 ? `<input type="search" class="ffilter" data-filter="${id}" placeholder="${id === 'nl-ej' ? 'Filter by tract, e.g. 9710' : 'Filter by name or town'}">` : ''}
       <ul class="natlist" id="${id}">${rows.slice(0, LIMIT).map(rowFn).join('')}</ul>
       ${rows.length > LIMIT ? `<p class="muted-s" id="${id}-more">Showing ${LIMIT} of ${n(rows.length)}. <button type="button" class="linkbtn" data-more="${id}">Show all</button></p>` : ''}`;
   }
@@ -227,9 +247,10 @@
       <header><p class="eyebrow">COUNTY · FIPS ${e(f)} · FEDERAL RECORDS</p><h1 class="serif">${e(place(c))}</h1>
       <p class="lede2">${summary(c, d)}</p></header>
       <div class="btns"><a class="btn primary" href="#map/c/${e(f)}">See it on the map</a>${PILOT[f] ? `<a class="btn" href="#map/${PILOT[f]}">Pilot area: more detail</a>` : ''}<a class="btn" href="#how-national">How this works</a></div>
-      <div class="statstrip">${[[n(k.epa_active), 'active EPA sites'], [n(k.epa_high), 'high-priority flags'], ['~' + usd(k.epa_penalties_5y), 'EPA penalties, 5 yrs (shared actions counted once)'], [n(k.mines), 'mines'], [n(k.mine_citations), 'mine citations'], [n(k.tri), 'toxic release reporters'], [n(k.water_systems), 'water systems']]
+      <div class="statstrip">${[[n(k.epa_active), 'active EPA sites'], [n(k.epa_high), 'high-priority flags'], ['~' + usd(k.epa_penalties_5y), 'EPA penalties, 5 yrs (shared actions counted once)'], [n(k.mines), 'mines'], [n(k.mine_citations), 'mine citations'], [n(k.tri), 'toxic release reporters'], [n(k.water_systems), 'water systems']].concat(k.ej_block_groups ? [[n(k.ej_top_fifth_people || 0), `people in ${e(c.state)}’s top-fifth EJ neighborhoods`]] : [])
         .map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>
       <article><h2>Silence flags (${n(flagged.length)})</h2><p class="muted-s">Questions worth asking the agency, not findings of wrongdoing. High priority first.</p>${table(flagged, '', facRow, 'nl-flag')}</article>
+      ${d.ej.length ? `<article><h2>Neighborhoods: Open EJ Score (${n(d.ej.length)})</h2><p class="muted-s">Our own open formula, <b>not</b> EPA’s EJScreen. One score per Census block group, compared with the rest of ${e(c.state)}: records near where people live, plus income and age. It counts records near people, not exposure or illness; Census figures are estimates with margins of error. Highest first. <a href="#how-ej">How it works</a></p>${table(d.ej, '', (x) => ejRow(x, c.state), 'nl-ej')}</article>` : ''}
       <article><h2>EPA-regulated sites (${n(d.fac.length)})</h2><p class="muted-s">Active sites, plus closed sites with any enforcement on record. ${n(k.epa_sites - k.epa_listed)} closed sites with nothing on record are counted but not listed.</p>${table(d.fac, '', facRow, 'nl-fac')}</article>
       <article><h2>Mines (${n(d.mines.length)})</h2>${table(d.mines, '', mineRow, 'nl-mine')}</article>
       <article><h2>Toxic release reporters (${n(d.tri.length)})</h2><p class="muted-s">Self-reported to EPA for ${e(meta.sources.tri.year)}. Parent companies as reported.</p>${table(d.tri, '', triRow, 'nl-tri')}</article>
@@ -237,20 +258,20 @@
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         <li>✓ EPA-regulated sites, compliance, enforcement and penalties (ECHO)</li><li>✓ Mines, operators, controllers and safety citations (MSHA)</li>
         <li>✓ Toxic releases and reported parent companies (TRI)</li><li>✓ Community drinking-water systems and violations (SDWIS)</li>
-        <li>✗ Neighborhood EJ score: not built nationally yet</li><li>✗ State permits and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
+        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, toxic releases, mine citations, income and age (drinking water and discharges over limits not in it yet)' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li><li>✗ State permits and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
         <li>✗ State business registry, state campaign money: not connected yet</li></ul>
         <p class="muted-s">A blank here means “not collected”, never “clean”.</p></article>
       <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>
-      ${srcLine(['echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'gaz'])}
+      ${srcLine(['echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
     </div>`;
     el.oninput = (ev) => { const t = ev.target.closest('[data-filter]'); if (!t) return; const v = t.value.toLowerCase().trim(), ul = document.getElementById(t.dataset.filter);
-      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow] }[id];
+      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
       const tmp = document.createElement('ul'); tmp.innerHTML = rows[0].map(rows[1]).join('');
       ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
       const more = document.getElementById(id + '-more'); if (more) more.hidden = !!v; };
     el.onclick = (ev) => {
       const m = ev.target.closest('[data-more]');
-      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow] }[id];
+      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
         document.getElementById(id).innerHTML = rows[0].map(rows[1]).join(''); m.parentElement.remove(); return; }
       const go = (find, card) => { location.hash = '#map/c/' + f; setTimeout(() => card(find, c), 400); };
       const a = ev.target.closest('[data-nf]'); if (a) return go(d.fac.find((x) => x.frs === a.dataset.nf), facCard);

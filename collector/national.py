@@ -37,6 +37,9 @@ SOURCES = {
     'tri': ('EPA TRI Basic Data File (national)', 'https://data.epa.gov/efservice/downloads/tri/mv_tri_basic_download/{year}_US/csv'),
     'sdwa': ('EPA ECHO drinking water (SDWA) national download', 'https://echo.epa.gov/files/echodownloads/SDWA_latest_downloads.zip'),
     'gaz': ('Census Gazetteer, counties', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_counties_national.zip'),
+    'cenpop': ('Census 2020 centers of population, block groups', 'https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/CenPop2020_Mean_BG.txt'),
+    'acs_c17002': ('Census ACS 5-year, C17002 ratio of income to poverty level (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-c17002.dat'),
+    'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
 WITHHELD_RAW = {'sdwa'}
@@ -59,6 +62,11 @@ MINE_COLS = ['id', 'name', 'lon', 'lat', 'kind', 'type', 'status', 'status_date'
              'first_citation', 'last_citation', 'loc_ok', 'county_from', 'operator_person']
 TRI_COLS = ['tri', 'frs', 'name', 'lon', 'lat', 'city', 'parent', 'foreign_parent', 'year', 'lbs', 'air', 'water',
             'chemicals', 'carcinogen_lbs', 'pfas', 'loc_ok', 'county_from']
+EJ_COLS = ['geoid', 'lon', 'lat', 'pop', 'low_income_pct', 'age_pct', 'sites', 'n_sites', 'n_high', 'tri_lbs', 'n_tri',
+           'mine_cit', 'n_mines', 'p_sites', 'p_tri', 'p_mines', 'p_vuln', 'p_low_income', 'p_age', 'score', 'p_score']
+# Default weights = the pilot's "Balanced" preset (site/app.js EJ_PRESETS), over the ingredients available nationally.
+EJ_WEIGHTS = {'sites': 3, 'tri': 2, 'mines': 2, 'vuln': 3}
+EJ_FULL_MI, EJ_HALF_MI = 1.0, 3.0
 WATER_COLS = ['pwsid', 'name', 'population', 'source', 'violations', 'health', 'last5', 'health_last5', 'lead_copper',
               'open', 'latest']
 
@@ -87,7 +95,7 @@ def download(key, url, cache, max_age_days):
                 break
             except Exception as e:
                 log(f'  attempt {attempt + 1} failed: {e!r}')
-                if attempt == 3:
+                if attempt == 3 or getattr(e, 'code', None) in (401, 403, 404):   # not published (yet): don't retry
                     raise
                 time.sleep(20 * (attempt + 1))
         os.replace(tmp, path)
@@ -534,6 +542,167 @@ def water(path, cty, by_name):
     return by_county, dict(stats), {k: len(v) for k, v in health_any.items()}
 
 
+# ------------------------------------------------------------------ Open EJ Score (national) ----
+def pctile(values):
+    """Percentile rank 0-100: the share of areas with a LOWER value (ties share a rank; zeros rank 0)."""
+    import bisect
+    xs = sorted(values)
+    return lambda v: round(100 * bisect.bisect_left(xs, v) / max(1, len(xs)))
+
+
+def acs_rows(path, table):
+    """Block-group rows of one ACS table-based summary file: {GEOID12: {column: value}}."""
+    out = {}
+    with open(path, encoding='latin-1') as f:
+        ix = {h: i for i, h in enumerate(f.readline().rstrip('\n').split('|'))}
+        for line in f:
+            if not line.startswith('1500000US'):
+                continue
+            c = line.rstrip('\n').split('|')
+            v = lambda k: num(c[ix[k]]) or 0
+            if table == 'c17002':
+                out[c[0][9:]] = {'pov_universe': v('C17002_E001'), 'low_income': sum(v(f'C17002_E00{k}') for k in range(2, 8))}
+            else:
+                out[c[0][9:]] = {'pop': v('B01001_E001'), 'under5': v('B01001_E003') + v('B01001_E027'),
+                                 'over64': sum(v(f'B01001_E0{k:02d}') for k in list(range(20, 26)) + list(range(44, 50)))}
+    return out
+
+
+def cenpop(path):
+    """Census 2020 population-weighted center of every block group: {GEOID12: (lon, lat)}."""
+    out = {}
+    with open(path, encoding='utf-8-sig') as f:
+        for r in csv.DictReader(f):
+            out[r['STATEFP'] + r['COUNTYFP'] + r['TRACTCE'] + r['BLKGRPCE']] = (float(r['LONGITUDE']), float(r['LATITUDE']))
+    return out
+
+
+class Grid:
+    """Points bucketed into 0.05-degree cells, for 'what is within N km' lookups."""
+    CELL = 0.05
+
+    def __init__(self):
+        self.cells = defaultdict(list)
+
+    def add(self, lon, lat, item):
+        self.cells[(int(math.floor(lon / self.CELL)), int(math.floor(lat / self.CELL)))].append((lon, lat, item))
+
+    def near(self, lon, lat, km_max):
+        dlat = km_max / 111.0
+        dlon = km_max / max(1.0, 111.32 * math.cos(math.radians(lat)))
+        cx0, cx1 = int(math.floor((lon - dlon) / self.CELL)), int(math.floor((lon + dlon) / self.CELL))
+        cy0, cy1 = int(math.floor((lat - dlat) / self.CELL)), int(math.floor((lat + dlat) / self.CELL))
+        for cx in range(cx0, cx1 + 1):
+            for cy in range(cy0, cy1 + 1):
+                for x, y, item in self.cells.get((cx, cy), ()):
+                    d = km((lon, lat), (x, y))
+                    if d <= km_max:
+                        yield d, item
+
+
+def ej_points(fac, mn, tr):
+    """Grids of the records the score counts: flagged EPA sites (high = 2), TRI pounds, MSHA citations (5 yrs).
+    Only records whose coordinates sit inside their county (loc_ok)."""
+    F, M, T = ({c: i for i, c in enumerate(cols)} for cols in (FAC_COLS, MINE_COLS, TRI_COLS))
+    g = {'sites': Grid(), 'tri': Grid(), 'mines': Grid()}
+    for rows in fac.values():
+        for x in rows:
+            if x and x[F['level']] and x[F['lon']] is not None and x[F['loc_ok']]:
+                g['sites'].add(x[F['lon']], x[F['lat']], 2 if x[F['level']] == 2 else 1)
+    for rows in tr.values():
+        for x in rows:
+            if (x[T['lbs']] or 0) > 0 and x[T['lon']] is not None and x[T['loc_ok']]:
+                g['tri'].add(x[T['lon']], x[T['lat']], x[T['lbs']])
+    for rows in mn.values():
+        for x in rows:
+            if (x[M['last5']] or 0) > 0 and x[M['lon']] is not None and x[M['loc_ok']]:
+                g['mines'].add(x[M['lon']], x[M['lat']], x[M['last5']])
+    return g
+
+
+def ej(p_cen, p_c17, p_b01, fac, mn, tr, cty):
+    """Open EJ Score per Census block group, for every county. Our own open formula, NOT EPA's EJScreen.
+    Records within 1 mile of the block group's 2020 population center count fully, 1-3 miles half.
+    All percentiles compare block groups within the same state. An ingredient with no records anywhere in
+    the state is 'not available' there, never a zero."""
+    cen = cenpop(p_cen)
+    c17, b01 = acs_rows(p_c17, 'c17002'), acs_rows(p_b01, 'b01001')
+    # Connecticut: 2020 centers use the old counties, ACS (2022 on) uses planning regions; match on tract + block group.
+    ct = defaultdict(list)
+    for gid, xy in cen.items():
+        if gid[:2] == '09':
+            ct[gid[5:]].append(xy)
+    grids = ej_points(fac, mn, tr)
+    full, half = EJ_FULL_MI * 1.609344, EJ_HALF_MI * 1.609344
+    stats = defaultdict(int)
+    bgs = []
+    for gid, b in b01.items():
+        if (b.get('pop') or 0) <= 0:
+            stats['no_residents'] += 1
+            continue
+        xy = cen.get(gid) or (ct[gid[5:]][0] if gid[:2] == '09' and len(ct.get(gid[5:], ())) == 1 else None)
+        if not xy:
+            stats['no_center'] += 1
+            continue
+        if gid[:5] not in cty:
+            stats['no_county'] += 1
+            continue
+        d = {'gid': gid, 'xy': xy, 'pop': b['pop']}
+        c = c17.get(gid) or {}
+        if c.get('pov_universe'):
+            d['low_income_pct'] = c['low_income'] / c['pov_universe']
+            d['age_pct'] = (b['under5'] + b['over64']) / b['pop']
+            d['vuln'] = (d['low_income_pct'] + d['age_pct']) / 2
+        for k, grid in grids.items():
+            tot, n, nh = 0.0, 0, 0
+            for dist, v in grid.near(xy[0], xy[1], half):
+                tot += (1.0 if dist <= full else 0.5) * v
+                n += 1
+                nh += (k == 'sites' and v == 2)
+            d[k], d['n_' + k] = tot, n
+            if k == 'sites':
+                d['n_high'] = nh
+        bgs.append(d)
+    by_state = defaultdict(list)
+    for d in bgs:
+        by_state[d['gid'][:2]].append(d)
+    na_states = defaultdict(list)
+    for st, ds in by_state.items():
+        for k in ('sites', 'tri', 'mines'):
+            if not any(d[k] for d in ds):
+                na_states[k].append(st)
+                continue
+            f = pctile([d[k] for d in ds])
+            for d in ds:
+                d['p_' + k] = f(d[k])
+        vs = [d for d in ds if 'vuln' in d]
+        if vs:
+            for k, src in (('vuln', 'vuln'), ('low_income', 'low_income_pct'), ('age', 'age_pct')):
+                f = pctile([d[src] for d in vs])
+                for d in vs:
+                    d['p_' + k] = f(d[src])
+        for d in ds:
+            got = [(w, d['p_' + k]) for k, w in EJ_WEIGHTS.items() if d.get('p_' + k) is not None]
+            d['score'] = round(sum(w * v for w, v in got) / sum(w for w, _ in got)) if got else None
+        f = pctile([d['score'] for d in ds if d['score'] is not None])
+        for d in ds:
+            d['p_score'] = f(d['score']) if d['score'] is not None else None
+    out = defaultdict(list)
+    r1_ = lambda v: None if v is None else round(v, 1)
+    for d in bgs:
+        out[d['gid'][:5]].append([
+            d['gid'], round(d['xy'][0], 5), round(d['xy'][1], 5), int(d['pop']),
+            r1_(100 * d['low_income_pct']) if 'low_income_pct' in d else None, r1_(100 * d['age_pct']) if 'age_pct' in d else None,
+            r1_(d['sites']), d['n_sites'], d['n_high'], round(d['tri']), d['n_tri'], r1_(d['mines']), d['n_mines'],
+            d.get('p_sites'), d.get('p_tri'), d.get('p_mines'), d.get('p_vuln'), d.get('p_low_income'), d.get('p_age'),
+            d['score'], d['p_score']])
+    for rows in out.values():
+        rows.sort(key=lambda x: (x[19] is None, -(x[19] or 0)))
+    stats.update({'block_groups': len(bgs), 'people': int(sum(d['pop'] for d in bgs)),
+                  'not_available': {k: sorted(v) for k, v in na_states.items()}})
+    return out, dict(stats)
+
+
 # ------------------------------------------------------------------ write ----
 def shared_once(listed):
     """County penalty total with shared actions counted once. ECHO gives each site the full amount of every action
@@ -577,6 +746,12 @@ def main(argv):
         p[k], src[k] = download(k, SOURCES[k][1], cache, max_age)
     p['tri'], src['tri'] = first_available('tri', [yr - 1, yr - 2, yr - 3], cache, max_age)
     try:
+        p['cenpop'], src['cenpop'] = download('cenpop', SOURCES['cenpop'][1], cache, 365)
+        p['acs_c17002'], src['acs_c17002'] = first_available('acs_c17002', [yr - 1, yr - 2, yr - 3], cache, 60)
+        p['acs_b01001'], src['acs_b01001'] = first_available('acs_b01001', [src['acs_c17002']['year']], cache, 60)
+    except Exception as e:
+        log('Census downloads failed (Open EJ Score left out this run):', repr(e))
+    try:
         p['sdwa'], src['sdwa'] = download('sdwa', SOURCES['sdwa'][1], cache, max_age)
     except Exception as e:
         log('SDWA download failed (water systems left out this run):', repr(e))
@@ -586,13 +761,18 @@ def main(argv):
     fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health)
     mn, ctl_c, op_c, s_mn = mines(p['msha_mines'], p['msha_history'], p['msha_viol'], cty, st_fips, by_name)
     tr, par_c, s_tr = tri(p['tri'], cty, by_name, frs_fips, st_fips)
+    if 'acs_b01001' in p:
+        ejr, s_ej = ej(p['cenpop'], p['acs_c17002'], p['acs_b01001'], fac, mn, tr, cty)
+        s_ej['acs_years'] = f"{src['acs_c17002']['year'] - 4}-{src['acs_c17002']['year']}"
+    else:
+        ejr, s_ej = {}, {'error': 'Census files not downloaded'}
 
     rows, total = [], 0
     sup_items, sup_counts = privacy.load_suppressions(), {}
     for f, c in sorted(cty.items()):
         facs = fac.get(f, [])
         listed = [x for x in facs if x]
-        m, t, w = mn.get(f, []), tr.get(f, []), wt.get(f, [])
+        m, t, w, e = mn.get(f, []), tr.get(f, []), wt.get(f, []), ejr.get(f, [])
         listed.sort(key=lambda x: (-x[15], -x[9], -(x[8] or 0), x[1] or ''))
         m.sort(key=lambda x: (x[6] != 'Active', -x[14], x[1] or ''))
         t.sort(key=lambda x: -(x[9] or 0))
@@ -601,10 +781,12 @@ def main(argv):
                   'epa_flagged': sum(1 for x in listed if x[14]), 'epa_high': sum(1 for x in listed if x[15] == 2),
                   'epa_penalties_5y': shared_once(listed), 'epa_penalties_5y_site_sum': sum(x[10] for x in listed), 'mines': len(m), 'mines_active': sum(1 for x in m if x[6] == 'Active'),
                   'mine_citations': sum(x[14] for x in m), 'tri': len(t), 'tri_lbs': sum(x[9] for x in t),
-                  'water_systems': len(w), 'water_health_last5': sum(x[7] for x in w)}
+                  'water_systems': len(w), 'water_health_last5': sum(x[7] for x in w),
+                  'ej_block_groups': len(e), 'ej_people': sum(x[3] for x in e),
+                  'ej_top_fifth': sum(1 for x in e if (x[20] or 0) >= 80), 'ej_top_fifth_people': sum(x[3] for x in e if (x[20] or 0) >= 80)}
         total += write(os.path.join(out, 'c', f + '.json'), suppress({
             'fips': f, 'name': c['name'], 'state': c['state'], 'center': c['center'], 'as_of': TODAY, 'counts': counts,
-            'fac': listed, 'mines': m, 'tri': t, 'water': w}, sup_items, sup_counts))
+            'fac': listed, 'mines': m, 'tri': t, 'water': w, 'ej': e}, sup_items, sup_counts))
         rows.append([f, c['name'], c['state'], c['center'][0], c['center'][1], c['radius_km'], counts['epa_listed'], counts['epa_high'],
                      counts['mines'], counts['tri'], counts['water_systems']])
     search = {'cols': ['kind', 'id', 'name', 'counties'], 'rows':
@@ -615,10 +797,11 @@ def main(argv):
     i_size = write(os.path.join(out, 'counties.json'), {'cols': ['fips', 'name', 'state', 'lon', 'lat', 'radius_km', 'epa', 'epa_high', 'mines', 'tri', 'water'], 'rows': rows})
     meta = {
         'built': TODAY, 'phase': 'A: national federal layer', 'sources': src,
-        'cols': {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS},
+        'cols': {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS, 'ej': EJ_COLS},
+        'ej_weights': EJ_WEIGHTS,
         'flags': FLAG_LABELS, 'programs': PROGRAM_LABELS,
         'suppressions_applied': sup_counts,
-        'stats': {'epa': s_fac, 'mines': s_mn, 'tri': s_tr, 'water': s_wt, 'counties': len(cty)},
+        'stats': {'epa': s_fac, 'mines': s_mn, 'tri': s_tr, 'water': s_wt, 'ej': s_ej, 'counties': len(cty)},
         'bytes': {'county_files': total, 'search': s_size, 'index': i_size},
         'rules': {
             'epa_listed': 'Active sites, plus inactive sites with any enforcement, penalty or informal action on record. Inactive sites with nothing on record are counted, not listed.',
@@ -629,7 +812,8 @@ def main(argv):
             'location': 'loc_ok = 0 when a record\'s coordinates are far outside its county; such records are listed but not drawn on the map.',
             'county_from': 'c = the agency\'s county code, n = the agency\'s county name, l = estimated: the nearest county to the record\'s coordinates (within its state when known).',
             'penalties': 'Site penalties are ECHO\'s 5-year totals; one action can cover several sites. County totals count sites with the same amount and the same last formal-action date once (an estimate).',
-            'joins': 'Official IDs only: FRS, MSHA mine ID, TRI ID, PWSID, county FIPS.'},
+            'joins': 'Official IDs only: FRS, MSHA mine ID, TRI ID, PWSID, county FIPS.',
+            'ej': "Open EJ Score: our own open formula, not EPA's EJScreen. One row per Census block group with residents. Records within 1 mile of the block group's 2020 population center count fully, 1 to 3 miles half: flagged EPA sites (high priority counts double), TRI pounds (latest year), MSHA citations (last 5 years). Vulnerability: share below twice the poverty line and share under 5 or over 64 (ACS 5-year estimates). Every percentile compares block groups in the same state. Score = weighted average of the available percentiles (weights in ej_weights); p_score = the score's percentile in the state. Drinking-water violations and discharges over permit limits are not available nationally yet: left out, never counted as zero."},
     }
     write(os.path.join(out, 'meta.json'), meta)
     log(f'wrote {len(rows)} county files, {total / 1e6:.1f} MB; search {s_size / 1e6:.1f} MB; index {i_size / 1e6:.2f} MB')

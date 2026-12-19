@@ -6,6 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (n) => Number(n || 0).toLocaleString('en-US');
+  const ord = (n) => { const v = Math.round(n), t = v % 100; return v + (t >= 11 && t <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[v % 10] || 'th')); };
   const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const parse = (v, d) => (typeof v === 'string' ? (() => { try { return JSON.parse(v); } catch (e) { return d; } })() : (v ?? d));
   const MSHA_LOOKUP = 'https://www.msha.gov/mine-data-retrieval-system';
@@ -1038,7 +1039,7 @@
       <h3 class="fp-sub">How this score is built</h3>
       <div class="ejparts">${r.parts.map((x) => `<div class="ejpart"><span>${esc(x.name)}${x.v == null ? ' <i class="muted-s">(not available)</i>' : x.w === 0 ? ' <i class="muted-s">(weight 0)</i>' : ''}</span>
         <span class="ejbar"><i style="width:${Math.max(x.contrib ? 1 : 0, Math.round(x.contrib))}%;background:${x.c}"></i></span>
-        <span class="mono-s">${x.v == null ? '—' : x.v + 'th pct'} · ${esc(rawTxt[x.k])}</span></div>`).join('')}</div>
+        <span class="mono-s">${x.v == null ? '—' : ord(x.v) + ' pct'} · ${esc(rawTxt[x.k])}</span></div>`).join('')}</div>
       <div class="btns"><button type="button" class="btn" data-ejadjust="1">Adjust weights</button>${packBtn('ej', { ...p, score: r.score, weights: { ...ejW } }, p.name + ' · ' + p.county + ' (Open EJ Score)')}</div>
       ${ejNote()}
       <p class="src">SOURCES: US Census ACS ${esc(p.acs_year)} 5-year estimates (<a href="${esc(p.census_url)}" target="_blank" rel="noopener">Census profile</a>) and TIGER block groups; EPA ECHO, ICIS-NPDES and TRI; MSHA. Records count fully inside the area and half within a mile of it; record percentiles are within the county, Census percentiles within the state. Pulled ${esc(p.as_of)}.</p>`);
@@ -1725,7 +1726,7 @@ Everything below is what the site showed, built only from public records. “Lin
     pendingMap = () => showLetter(key);
     location.hash = '#map/harlan';
   });
-  ready.then(() => { if (window.NAT) window.NAT.init({ map, show, esc, num, usd, getJSON, recordActions, flagsHtml }); });
+  ready.then(() => { if (window.NAT) window.NAT.init({ map, show, esc, num, ord, usd, getJSON, recordActions, flagsHtml }); });
   ready.then(() => {
     renderHomePending();
     const mines = Object.values(mineById);

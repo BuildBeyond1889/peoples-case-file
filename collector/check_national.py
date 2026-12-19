@@ -20,7 +20,7 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 PHONE = re.compile(r'(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 DROP_LIMIT = 0.10
-WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'))
+WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'))
 
 
 def check(nat, prev_meta=None, today=None):
@@ -39,7 +39,7 @@ def check(nat, prev_meta=None, today=None):
     if len(idx['rows']) < 3000:
         probs.append(f'only {len(idx["rows"])} counties in counties.json')
     items = privacy.load_suppressions()
-    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid'}
+    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid'}
     totals = {k: 0 for k in keys}
     hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': []}
     files = 0
@@ -52,7 +52,9 @@ def check(nat, prev_meta=None, today=None):
             continue
         files += 1
         for kind, key in keys.items():
-            cols = meta['cols'][kind]
+            cols = meta['cols'].get(kind)
+            if cols is None:
+                continue
             for row in d.get(kind, []):
                 totals[kind] += 1
                 if len(row) != len(cols):
@@ -75,7 +77,7 @@ def check(nat, prev_meta=None, today=None):
             if m.get('file') not in ('county.json', '*'):
                 continue
             for kind in keys:
-                cols = meta['cols'][kind]
+                cols = meta['cols'].get(kind) or []
                 if m.get('key') not in cols:
                     continue
                 i = cols.index(m['key'])

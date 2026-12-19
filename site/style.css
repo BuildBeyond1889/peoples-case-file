@@ -283,6 +283,11 @@ body.on-county #navMap,body.on-county #navHome{background:none;color:var(--muted
 .natlist button{width:100%;display:flex;justify-content:space-between;gap:10px;text-align:left;min-height:44px;padding:8px 0;background:transparent;border:0;color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer}
 .natlist button:hover{color:#C8E1EC}
 .natlist .count{white-space:nowrap;align-self:center}
+.natlist summary{display:flex;justify-content:space-between;gap:10px;min-height:44px;align-items:center;padding:8px 0;font-size:13.5px;cursor:pointer;list-style:none}
+.natlist summary::-webkit-details-marker{display:none}
+.natlist summary:hover{color:#C8E1EC}
+.natlist details[open]{padding-bottom:10px}
+.natlist .ejbar i{background:#D9963F}
 .count.hot{color:var(--coral)}
 .ffilter{width:100%;max-width:360px;height:40px;margin:6px 0;padding:0 12px;border:1px solid #262C36;border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
 .coverage{list-style:none;padding:0}.coverage li{padding:4px 0}

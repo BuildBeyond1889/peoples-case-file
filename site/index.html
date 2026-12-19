@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body class="on-home">
 <header class="top">
@@ -150,6 +150,15 @@
       <li>Vulnerability: share of residents below twice the poverty line, under 5 or over 64, compared with the whole state</li>
     </ol>
     <p>The score is the weighted average of those percentiles. You can change the weights on the map; nothing is hidden. Records inside an area count fully and records within a mile count half. Record percentiles compare within the county; Census percentiles compare within the state. A high score means more burden on record, not proof of harm to anyone’s health.</p>
+    <p><b>Every other county</b> gets a national version of the same score on its county page, with a few differences, because the national data has no neighborhood shapes yet:</p>
+    <ul>
+      <li><b>Distance:</b> records within 1 mile of a neighborhood’s population center (from the 2020 Census) count fully, and records 1 to 3 miles away count half.</li>
+      <li><b>Comparison:</b> every ingredient, records included, is compared with the other neighborhoods in the same state.</li>
+      <li><b>Ingredients:</b> four of the six: problem sites, toxic releases, mine citations and vulnerability. It uses the Balanced weights (3, 2, 2 and 3).</li>
+      <li><b>Not included yet:</b> drinking-water violations and discharges over permit limits. They are left out of the score, never counted as zero.</li>
+      <li><b>Missing data:</b> where a state has no records of a kind (no mines, say), that ingredient is marked not available there.</li>
+    </ul>
+    <p>A neighborhood in the “top fifth” scores higher than at least 80% of neighborhoods in its state.</p>
   </article>
 
   <article id="how-national"><h2>Every county: the national layer</h2>
@@ -157,7 +166,8 @@
     <p><b>Which EPA sites are listed:</b> every active site, plus closed sites with any enforcement, penalty or warning on record. Closed sites with nothing on record are counted but not listed. Silence flags use the same rules as the pilot areas (see Silence flags above), and inspection flags appear only where there were problems to inspect (out of compliance in 4 or more of the last 12 quarters).</p>
     <p><b>Penalties:</b> a site's penalties are EPA's 5-year total for that site. One enforcement action can cover several sites (four permits of one mining company, say), and state actions carry no case number in EPA's data, so county totals count sites with the same amount and the same action date once. That makes county totals an estimate, marked with “~”.</p>
     <p><b>Locations:</b> if a record's map position is far outside its county, it is listed on the county page but not drawn on the map. Records whose county code is out of date (Connecticut replaced its counties with planning regions in 2022) are placed by their location.</p>
-    <p><b>Not yet national:</b> the Open EJ Score, state permits and comment alerts, state business registries and state campaign money. Each county page says what it has and what it doesn't. A blank means “not collected”, never “clean”.</p>
+    <p><b>Open EJ Score:</b> every county page scores its neighborhoods with the national version described under Open EJ Score above.</p>
+    <p><b>Not yet national:</b> state permits and comment alerts, state business registries and state campaign money. Each county page says what it has and what it doesn't. A blank means “not collected”, never “clean”.</p>
     <p><b>People:</b> mine controllers who are individuals are shown only as named in MSHA records, after the operating company, and are not searchable. No contact names, e-mails, phone numbers or mailing addresses are read from the drinking-water files.</p>
   </article>
 
@@ -227,7 +237,7 @@
 </main>
 <footer class="foot">Public records only · every fact links to its source · “linked to” never means “did this” · not legal advice · <a href="#how">How this works</a> · <a href="#corrections">Corrections</a> · <a href="#check">Spot check</a></footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="nat.js?v=6"></script>
-<script src="app.js?v=41"></script>
+<script src="nat.js?v=9"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>
