@@ -2103,19 +2103,28 @@ def write_json(name, obj):
     return name
 
 
-def live_facilities_fallback(report):
-    """EPA's facility service refused every request (e.g. 429 Too Many Requests): keep the facilities already
-    published on the site instead of publishing none. Each keeps its own as_of date, so the page shows how old it is."""
-    try:
-        url, body = fetch(PAGES_URL + 'data/facilities.geojson?t=' + str(int(time.time())))
-        feats = json.loads(body).get('features', [])
-    except Exception as e:
-        log('ECHO fallback: no live facilities to keep:', repr(e))
-        return []
+_LIVE_FACS = None
+
+
+def live_facilities_fallback(report, area_id, bbox):
+    """EPA's facility service refused this area's request (e.g. 429 Too Many Requests): keep the area's facilities
+    already published on the site instead of publishing none. Each keeps its own as_of date, so the page shows how old it is."""
+    global _LIVE_FACS
+    if _LIVE_FACS is None:
+        try:
+            url, body = fetch(PAGES_URL + 'data/facilities.geojson?t=' + str(int(time.time())))
+            _LIVE_FACS = json.loads(body).get('features', [])
+        except Exception as e:
+            log('ECHO fallback: no live facilities to keep:', repr(e))
+            _LIVE_FACS = []
+    x0, y0, x1, y1 = bbox
+    feats = [f for f in _LIVE_FACS if (f.get('geometry') or {}).get('coordinates')
+             and x0 <= f['geometry']['coordinates'][0] <= x1 and y0 <= f['geometry']['coordinates'][1] <= y1]
     if feats:
-        report['echo_fallback'] = {'kept_live_facilities': len(feats), 'as_of': sorted({f['properties'].get('as_of') for f in feats if f['properties'].get('as_of')})[:3],
-                                   'why': 'EPA ECHO refused the request; facilities kept from the last good build'}
-        log(f'ECHO fallback: kept {len(feats)} facilities from the live site')
+        report.setdefault('echo_fallback', {})[area_id] = {
+            'kept_live_facilities': len(feats), 'as_of': sorted({f['properties'].get('as_of') for f in feats if f['properties'].get('as_of')})[:3],
+            'why': 'EPA ECHO refused the request; facilities kept from the last good build'}
+        log(f'ECHO fallback: kept {len(feats)} {area_id} facilities from the live site')
     return feats
 
 
@@ -2132,21 +2141,31 @@ def main():
         log('MSHA failed:', repr(e))
         report['msha'] = {'error': repr(e)}
 
-    facilities = []
+    facilities, kept, failed = [], [], []
     for area_id, area in AREAS.items():
         try:
             facilities += echo_facilities(area_id, area['bbox'])
         except Exception as e:
             log(f'ECHO {area_id} failed:', repr(e))
+            failed.append(area_id)
+    for n, area_id in enumerate(failed):   # one more try after a pause, then keep what's already published
+        if n == 0:
+            time.sleep(300)
+        try:
+            facilities += echo_facilities(area_id, AREAS[area_id]['bbox'])
+            log(f'ECHO {area_id} worked on the second try')
+        except Exception as e:
+            log(f'ECHO {area_id} failed again:', repr(e))
             report.setdefault('echo_errors', []).append(f'{area_id}: {e!r}')
-    if not facilities:
-        facilities = live_facilities_fallback(report)
-    if facilities and not report.get('echo_fallback'):
+            kept += live_facilities_fallback(report, area_id, AREAS[area_id]['bbox'])
+    if facilities:   # fresh records only; kept ones were enriched and ranked when first published
         try:
             report['npdes_enriched'] = npdes_enrich(facilities)
         except Exception as e:
             log('NPDES enrich failed:', repr(e))
         rank_flags(facilities)
+    facilities += kept
+    if facilities:
         try:
             eff = effluent(facilities)
             write_json('effluent.json', eff)
