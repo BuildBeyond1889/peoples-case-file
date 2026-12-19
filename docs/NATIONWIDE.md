@@ -4,6 +4,31 @@
 
 **The idea:** stop pulling data per county. Pull each national dataset once, build everything nationally, then slice it into small per-county files and map tiles that the site loads as you pan. Federal data covers every county the same way. State data (permits, business registries, campaign money, comment periods) is 50 different systems, so it gets added state by state through "adapters". Each county page says exactly what it has and what it's missing.
 
+
+## Where it stands (Dec 19 2026)
+**Phase A is live** for 3,222 counties and county-equivalents (the 50 states, DC and territories), at `#county/<FIPS>`.
+- **Built by** `collector/national.py` in `national.yml` (weekly, Mondays). `collector/check_national.py` must pass before publishing.
+- **Hosting:** the output (~330 MB) is published as the `nat-data` release asset, never committed to git. `build.yml` pulls it into `site/nat/` on every deploy.
+- **Sources in:** MSHA mines, controller/operator history and violations; ECHO Exporter (every EPA site); TRI basic data (with parents); SDWA drinking water; Census Gazetteer.
+- **Coverage:**
+  - 1.65M EPA sites listed;
+  - 91,590 mines (6,651 active);
+  - 21,376 TRI facilities;
+  - 49,342 water systems (48,199 placed in a county).
+  - Rows with no county are counted in `meta.json` stats, not hidden.
+- **Silence flags v2.1:** a flag means no enforcement response on record inside the same 3-year window as the violations. "Warning letters only" is a separate, lower flag. High priority needs the violation to still be open. About 20,600 sites are high priority, down from 51,560 under v1. Logged in `site/records/corrections.json`.
+- **People:** MSHA operators and controllers who are individuals are labelled as such on their mine and kept out of search.
+
+**Not done yet:**
+- National EJ Score (needs ACS for all block groups).
+- Phase B (PMTiles pan-anywhere map).
+- Phase C (cross-state family pages, GLEIF bulk, USAspending/FEC bulk).
+- State adapters beyond KY/MI. **State registries are a background lookup only:** the 9 free bulk states, company names only, no officers, agents or addresses.
+
+**Known gaps:**
+- County penalty totals are estimates (shown with "~").
+- The pilot counties' live EPA site list depends on EPA's per-area API, which has refused requests (HTTP 429) since Dec 15. Harlan uses the last published copy; see `collector/collect.py` `live_facilities_fallback`.
+
 ---
 
 ## 1. Data: national bulk files (same depth everywhere)

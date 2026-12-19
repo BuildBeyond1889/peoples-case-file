@@ -468,6 +468,33 @@ def silence_flags(f):
     return flags
 
 
+def _echo_feature(f, lon, lat, source='EPA ECHO', as_of=None):
+    """One ECHO facility record (API field names) as a map feature."""
+    frs = f.get('RegistryID')
+    return {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lon, lat]}, 'properties': {
+        'name': f.get('FacName'),
+        'kind': f.get('FacSICDescs') or 'EPA-regulated facility',
+        'sic': f.get('FacSICCodes') or '', 'naics': f.get('FacNAICSCodes') or '',
+        # FacQtrsWithNC = number of quarters in non-compliance (recent 3 years), NOT a violation count.
+        'qtrs_noncompliance': _int(f.get('FacQtrsWithNC')),
+        'penalties': _num(f.get('FacTotalPenalties')),
+        'flags': silence_flags(f),
+        'flag_count': 0,
+        'npdes_ids': [x for x in re.split(r'[\s,;]+', f.get('NPDESIDs') or '') if x],
+        'qtrs_nc_raw': _int(f.get('FacQtrsWithNC')) or 0,
+        'last_inspection': f.get('FacDateLastInspection') or None,
+        'formal_actions_5y': _int(f.get('FacFormalActionCount')),
+        'informal_5y': _int(f.get('FacInformalCount')),
+        'compliance_status': f.get('FacComplianceStatus') or None,
+        'history': (f.get('Fac3yrComplianceHistory') or '').replace(' ', '_') or None,
+        'snc': (f.get('FacSNCFlg') or '').upper() == 'Y',
+        'source': source,
+        'source_url': f'https://echo.epa.gov/detailed-facility-report?fid={frs}' if frs else None,
+        'as_of': as_of or TODAY,
+        'ids': {'frs': frs},
+    }}
+
+
 def echo_facilities(area_id, bbox):
     url, body = fetch(ECHO + '.get_facilities', {
         'output': 'JSON', 'p_c1lon': bbox[0], 'p_c1lat': bbox[1], 'p_c2lon': bbox[2], 'p_c2lat': bbox[3],
@@ -492,29 +519,7 @@ def echo_facilities(area_id, bbox):
                 lon, lat = float(f.get('FacLong')), float(f.get('FacLat'))
             except (TypeError, ValueError):
                 continue
-            frs = f.get('RegistryID')
-            feats.append({'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lon, lat]}, 'properties': {
-                'name': f.get('FacName'),
-                'kind': f.get('FacSICDescs') or 'EPA-regulated facility',
-                'sic': f.get('FacSICCodes') or '', 'naics': f.get('FacNAICSCodes') or '',
-                # FacQtrsWithNC = number of quarters in non-compliance (recent 3 years), NOT a violation count.
-                'qtrs_noncompliance': _int(f.get('FacQtrsWithNC')),
-                'penalties': _num(f.get('FacTotalPenalties')),
-                'flags': silence_flags(f),
-                'flag_count': 0,
-                'npdes_ids': [x for x in re.split(r'[\s,;]+', f.get('NPDESIDs') or '') if x],
-                'qtrs_nc_raw': _int(f.get('FacQtrsWithNC')) or 0,
-                'last_inspection': f.get('FacDateLastInspection') or None,
-                'formal_actions_5y': _int(f.get('FacFormalActionCount')),
-                'informal_5y': _int(f.get('FacInformalCount')),
-                'compliance_status': f.get('FacComplianceStatus') or None,
-                'history': (f.get('Fac3yrComplianceHistory') or '').replace(' ', '_') or None,
-                'snc': (f.get('FacSNCFlg') or '').upper() == 'Y',
-                'source': 'EPA ECHO',
-                'source_url': f'https://echo.epa.gov/detailed-facility-report?fid={frs}' if frs else None,
-                'as_of': TODAY,
-                'ids': {'frs': frs},
-            }})
+            feats.append(_echo_feature(f, lon, lat))
         if not facs:
             break
         page += 1
@@ -2165,6 +2170,65 @@ def live_facilities_fallback(report, area_id, bbox):
     return feats
 
 
+
+def _mdy(iso_date):
+    """'2025-04-27' -> '04/27/2025' (the ECHO API's date format, which silence_flags reads)."""
+    try:
+        return dt.date.fromisoformat(str(iso_date)[:10]).strftime('%m/%d/%Y')
+    except ValueError:
+        return None
+
+
+def national_area_facilities(report, area_id, bbox, nat=None):
+    """Second fallback when EPA's per-area service refuses and the live site has nothing for this area: take the
+    area's sites from the national county file (built weekly from EPA's ECHO Exporter bulk download, which isn't
+    rate-limited) and flag them with the same rules. That file lists active sites and any site with a compliance or
+    enforcement record, so a few closed sites with a clean record may be missing; the report says so."""
+    a = EF_AREAS.get(area_id) or {}
+    fips = ''.join(a.get('fips') or ())
+    if not fips:
+        return []
+    try:
+        if nat is None:
+            nat = json.loads(fetch(PAGES_URL + f'nat/c/{fips}.json?t={int(time.time())}')[1])
+            meta = json.loads(fetch(PAGES_URL + 'nat/meta.json')[1])
+            nat['_cols'] = meta['cols']['fac']
+    except Exception as e:
+        log(f'ECHO national fallback for {area_id} failed:', repr(e))
+        return []
+    cols = nat['_cols']
+    as_of = nat.get('as_of') or None
+    x0, y0, x1, y1 = bbox
+    today = dt.date.fromisoformat(TODAY)
+    feats = []
+    for row in nat.get('fac') or []:
+        r = dict(zip(cols, row))
+        lon, lat = r.get('lon'), r.get('lat')
+        if lon is None or lat is None or not (x0 <= lon <= x1 and y0 <= lat <= y1):
+            continue
+        progs = r.get('programs') or ''
+        last_insp = _mdy(r.get('last_inspection')) if r.get('last_inspection') else None
+        f = {'RegistryID': r.get('frs'), 'FacName': r.get('name'), 'FacNAICSCodes': r.get('naics') or '',
+             'FacQtrsWithNC': r.get('qtrs_nc'), 'FacTotalPenalties': r.get('penalties_5y'),
+             'FacFormalActionCount': r.get('formal_5y'), 'FacInformalCount': r.get('informal_5y'),
+             'FacDateLastFormalAction': _mdy(r['last_formal']) if r.get('last_formal') else None,
+             'FacDateLastPenalty': _mdy(r['last_penalty']) if r.get('last_penalty') else None,
+             'FacDateLastInformalAction': _mdy(r['last_informal']) if r.get('last_informal') else None,
+             'FacDateLastInspection': last_insp,
+             'FacDaysLastInspection': (today - dt.date.fromisoformat(r['last_inspection'][:10])).days if last_insp else None,
+             'FacComplianceStatus': r.get('status'), 'Fac3yrComplianceHistory': r.get('history'),
+             'FacSNCFlg': 'Y' if r.get('snc') else 'N',
+             'AIRFlag': 'Y' if 'A' in progs else 'N', 'NPDESFlag': 'Y' if 'W' in progs else 'N',
+             'SDWISFlag': 'Y' if 'D' in progs else 'N', 'RCRAFlag': 'Y' if 'H' in progs else 'N'}
+        feats.append(_echo_feature(f, lon, lat, source='EPA ECHO Exporter (national file)', as_of=as_of))
+    if feats:
+        report.setdefault('echo_fallback', {})[area_id] = {
+            'national_file_facilities': len(feats), 'as_of': as_of,
+            'why': 'EPA ECHO refused the request and the live site had none for this area; sites taken from the '
+                   'national county file (active sites and any with a compliance or enforcement record)'}
+        log(f'ECHO fallback: {len(feats)} {area_id} facilities from the national county file')
+    return feats
+
 def main():
     if held := source_holds.install_guard():                 # D9: no request reaches a held host
         log('Source holds active:', ', '.join(h['id'] for h in held))
@@ -2194,7 +2258,10 @@ def main():
         except Exception as e:
             log(f'ECHO {area_id} failed again:', repr(e))
             report.setdefault('echo_errors', []).append(f'{area_id}: {e!r}')
-            kept += live_facilities_fallback(report, area_id, AREAS[area_id]['bbox'])
+            live = live_facilities_fallback(report, area_id, AREAS[area_id]['bbox'])
+            kept += live
+            if not live:   # nothing published to keep: build from the national file, flagged and ranked like fresh ones
+                facilities += national_area_facilities(report, area_id, AREAS[area_id]['bbox'])
     if facilities:   # fresh records only; kept ones were enriched and ranked when first published
         try:
             report['npdes_enriched'] = npdes_enrich(facilities)

@@ -1,5 +1,39 @@
 {
   "_about": "Public corrections log. Add an entry for every fix to data or wording that a reader, company or agency pointed out (or that we found ourselves). Never delete entries.",
-  "_shape": {"date": "YYYY-MM-DD", "record": {"kind": "mine|family|facility|tri|water|site", "id": "official ID", "name": "display name"}, "was": "what the site said", "now": "what it says now", "why": "the record that shows the fix", "issue": "GitHub issue URL"},
-  "items": []
+  "_shape": {
+    "date": "YYYY-MM-DD",
+    "record": {
+      "kind": "mine|family|facility|tri|water|site",
+      "id": "official ID",
+      "name": "display name"
+    },
+    "was": "what the site said",
+    "now": "what it says now",
+    "why": "the record that shows the fix",
+    "issue": "GitHub issue URL"
+  },
+  "items": [
+    {
+      "date": "2026-12-19",
+      "record": {
+        "kind": "site",
+        "id": "silence-flags",
+        "name": "Silence flags (all EPA sites, nationwide)"
+      },
+      "was": "A site was flagged high priority as 'repeated violations, no penalty' when EPA recorded violations in 3 or more of the last 12 quarters and no penalty, even if the state had sent warning letters or EPA now lists it as no violation identified. Drinking-water systems were also flagged 'not inspected' because EPA's data doesn't track drinking-water inspections. 51,560 sites were high priority.",
+      "now": "A flag means no enforcement response is on record inside the same 3 years as the violations. Sites that only got warning letters get a separate, lower-priority flag. High priority needs the violation to still be open, and drinking-water systems with no health-based violations in 5 years can't be high priority. Inspection flags apply only to programs EPA tracks inspections for, and impossible dates (such as the year 1016, or dates in the future) count as unknown. About 20,600 sites are high priority.",
+      "why": "Checked against EPA ECHO. Example: Sherman Village water system (Chautauqua County, NY, FRS 110013092697) had 9 quarters of monitoring and reporting violations, none health-based, and 7 state warning letters (latest Feb 2026); EPA lists it as no violation identified. It is now a lower-priority 'warning letters only' flag."
+    },
+    {
+      "date": "2026-12-19",
+      "record": {
+        "kind": "site",
+        "id": "county-wording",
+        "name": "County summaries and record cards"
+      },
+      "was": "County summaries called every high-priority flag 'serious problems with little or no response'. Toxic release totals didn't say they include waste sent elsewhere for disposal. The water list showed an all-time violation total next to a 5-year figure without saying so. 'No health-based violations' read as a clean record.",
+      "now": "Summaries say what high priority means and count lower-priority flags separately. Toxic release totals say they include amounts sent elsewhere for disposal. The water list says 'violations, all years'. It says 'no health-based violations on record'.",
+      "why": "Found in our own audit against EPA's field definitions."
+    }
+  ]
 }
