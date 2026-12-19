@@ -6,3 +6,12 @@ site/data/*
 site/nat/
 nat/
 nat-cache/
+# never commit data, stores or local secrets
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.zip
+.env
+settings.ini
+private/
