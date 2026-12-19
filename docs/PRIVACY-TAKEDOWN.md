@@ -2,11 +2,10 @@
 
 *Adopted 2026-11-28 with decision D2 (registered agents). Builds on the corrections and right-of-reply process. Applies to everything The People's Case publishes.*
 
-> **Contact: placeholder. Public submission is disabled.**
-> - There is **no private contact yet**. Do not publish one until a real, monitored inbox exists (not Lu's personal email).
-> - GitHub issues are public, and a public request would expose the very detail to be withheld. So the site offers **no** privacy-request form or link until the private contact exists.
+> **Contact: helpnearyou191@gmail.com** (live 2026-12-19). Lu chose it; it is shared with Help Near You for now. It is shown on `#how-privacy` and the `#corrections` page.
+> - GitHub issues are public, and a public request would expose the very detail to be withheld. So privacy requests go only to that inbox, never to a public form.
 > - The suppression log, the build-time filter and this procedure are live. They can be used for exposures TPC finds itself, or that reach it some other way.
-> - When the private contact exists, add it to `#how-privacy` in `site/index.html`, the `#corrections` page and this file. Re-enable a record-level link only if it points to that private contact.
+> - If the contact changes, update `#how-privacy` in `site/index.html`, the `#corrections` page (`site/app.js`) and this file. A record-level link may only point to this inbox.
 > - A draft public issue form was kept out of the repository. It must not be re-added as a public form.
 
 ## 1. What counts
@@ -25,7 +24,7 @@ Company officers named in official filings, in their corporate role, and officia
 
 | Step | Target |
 |---|---|
-| **Acknowledge** (by the private contact once it exists; log entry with status `requested`) | **Within 72 hours** of receipt |
+| **Acknowledge** (from the privacy inbox; log entry with status `requested`) | **Within 72 hours** of receipt |
 | **Temporary suppression** for a credible residential-address or personal-contact exposure | Same time as the acknowledgement, without waiting for verification |
 | **Decision**: `confirmed`, `declined` or `lifted` | Within 30 days (`review_by`) |
 | **Archive assets checked** (§5) | Within 7 days for `residential-address`; with the decision for the rest |
