@@ -271,3 +271,21 @@ body.on-check #navMap,body.on-check #navHome{background:none;color:var(--muted)}
 .tkids.subs{columns:2;column-gap:28px;max-height:520px;overflow:auto}
 .tkids.subs li{break-inside:avoid}
 @media (max-width:640px){.tkids.subs{columns:1}}
+/* national layer: county pages (nat.js) */
+body.on-county main.wrap,body.on-county .home{display:none}
+body:not(.on-county) #countyPage{display:none}
+body.on-county #navMap,body.on-county #navHome{background:none;color:var(--muted)}
+#countyPage .statstrip{margin:18px 0}
+#countyPage .statstrip .v{font-size:30px}
+.natlist{list-style:none;margin:8px 0 0;padding:0}
+.natlist li{border-top:1px solid var(--line)}
+.natlist li>span{display:flex;justify-content:space-between;gap:10px;padding:10px 0;font-size:13.5px}
+.natlist button{width:100%;display:flex;justify-content:space-between;gap:10px;text-align:left;min-height:44px;padding:8px 0;background:transparent;border:0;color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer}
+.natlist button:hover{color:#C8E1EC}
+.natlist .count{white-space:nowrap;align-self:center}
+.count.hot{color:var(--coral)}
+.ffilter{width:100%;max-width:360px;height:40px;margin:6px 0;padding:0 12px;border:1px solid #262C36;border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+.coverage{list-style:none;padding:0}.coverage li{padding:4px 0}
+.rowlink{display:flex;justify-content:space-between;gap:10px;min-height:44px;align-items:center;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.natsep{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.stat .v.sm{font-size:15px}

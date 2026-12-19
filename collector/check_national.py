@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Checks the national layer before it is published (docs/NATIONWIDE.md §6). Exit 1 blocks the upload.
+
+    python collector/check_national.py NAT_DIR [PREVIOUS_META.json]
+
+- every county file parses and has the columns meta.json declares
+- no person-contact column, and no e-mail address or phone number anywhere in the published files
+- no future dates; coordinates are numbers in range
+- row counts did not drop more than 10% against the previous build (when its meta.json is given)
+- active privacy suppressions are applied (a suppressed record or field is not present)
+Prints counts and file names only, never record values.
+"""
+import json, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import privacy  # noqa: E402
+
+FORBIDDEN_COLS = re.compile(r'(?i)admin|email|e_mail|phone|fax|address|street|directions|contact|zip')
+EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
+PHONE = re.compile(r'(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)')
+DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+DROP_LIMIT = 0.10
+WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'))
+
+
+def check(nat, prev_meta=None, today=None):
+    probs = []
+    import datetime as dt
+    today = today or dt.date.today().isoformat()
+    try:
+        meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
+        idx = json.load(open(os.path.join(nat, 'counties.json'), encoding='utf-8'))
+    except Exception as e:
+        return [f'meta.json or counties.json unreadable: {e!r}']
+    for kind, cols in meta['cols'].items():
+        bad = [c for c in cols if FORBIDDEN_COLS.search(c)]
+        if bad:
+            probs.append(f'{kind}: person-contact column name(s) {bad}')
+    if len(idx['rows']) < 3000:
+        probs.append(f'only {len(idx["rows"])} counties in counties.json')
+    items = privacy.load_suppressions()
+    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid'}
+    totals = {k: 0 for k in keys}
+    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': []}
+    files = 0
+    for r in idx['rows']:
+        p = os.path.join(nat, 'c', r[0] + '.json')
+        try:
+            d = json.load(open(p, encoding='utf-8'))
+        except Exception as e:
+            probs.append(f'c/{r[0]}.json unreadable: {e!r}')
+            continue
+        files += 1
+        for kind, key in keys.items():
+            cols = meta['cols'][kind]
+            for row in d.get(kind, []):
+                totals[kind] += 1
+                if len(row) != len(cols):
+                    hits['columns'].append(r[0])
+                    break
+                o = dict(zip(cols, row))
+                for v in row:
+                    if isinstance(v, str):
+                        if EMAIL.search(v):
+                            hits['email'].append(r[0])
+                        elif PHONE.search(v):
+                            hits['phone'].append(r[0])
+                        elif DATE.match(v) and v > today:
+                            hits['future'].append(r[0])
+                lon, lat = o.get('lon'), o.get('lat')
+                if lon is not None and not (isinstance(lon, (int, float)) and -180 <= lon <= 180 and -90 <= lat <= 90):
+                    hits['coords'].append(r[0])
+        for s in items:
+            m = s.get('match', {})
+            if m.get('file') not in ('county.json', '*'):
+                continue
+            for kind in keys:
+                cols = meta['cols'][kind]
+                if m.get('key') not in cols:
+                    continue
+                i = cols.index(m['key'])
+                for row in d.get(kind, []):
+                    if str(row[i]) == str(m.get('value')):
+                        o = dict(zip(cols, row))
+                        if s['scope'] == 'record' or any(o.get(f) is not None for f in s.get('fields', [])):
+                            probs.append(f'suppression {s["id"]} not applied in c/{r[0]}.json')
+    try:
+        srch = json.load(open(os.path.join(nat, 'search.json'), encoding='utf-8'))
+        import national
+        people = [r for r in srch.get('rows', []) if r[0] in ('controller', 'operator') and national.is_person(r[2])]
+        if people:
+            probs.append(f'search.json: {len(people)} MSHA name(s) that look like individuals are searchable')
+        for row in srch.get('rows', []):
+            if isinstance(row[2], str) and (EMAIL.search(row[2]) or PHONE.search(row[2])):
+                hits['email' if EMAIL.search(row[2]) else 'phone'].append('search')
+    except FileNotFoundError:
+        probs.append('search.json missing')
+    for k, v in hits.items():
+        if v:
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else f'c/{v[0]}.json'))
+    if files != len(idx['rows']):
+        probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
+    if prev_meta:
+        for sect, key in WATCH:
+            was = (prev_meta.get('stats', {}).get(sect) or {}).get(key)
+            now = (meta.get('stats', {}).get(sect) or {}).get(key)
+            if was and (now or 0) < was * (1 - DROP_LIMIT):
+                probs.append(f'{sect}.{key} dropped from {was} to {now} (more than {int(DROP_LIMIT * 100)}%)')
+    print(f'National check: {files} county files; rows {totals}')
+    return probs
+
+
+def main(argv):
+    nat = argv[1]
+    prev = None
+    if len(argv) > 2 and os.path.exists(argv[2]):
+        prev = json.load(open(argv[2], encoding='utf-8'))
+    probs = check(nat, prev)
+    for p in probs:
+        print(('' if os.environ.get('TPC_TEST') else '::error ') + f'title=National check::{p}')
+    print(f'National check: {len(probs)} problem(s).' if probs else 'National check passed.')
+    return 1 if probs else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

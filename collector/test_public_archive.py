@@ -5,6 +5,8 @@
 Builds a real archive the same way .github/workflows/build.yml does (tar -czf of archive/) and inspects
 the finished .tar.gz, not just the code path. Uses made-up page bytes only.
 """
+import os as _os
+_os.environ['TPC_TEST'] = '1'   # blocked-file messages in tests are expected, not GitHub errors
 import hashlib
 import json
 import os

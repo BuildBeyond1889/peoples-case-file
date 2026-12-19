@@ -4,6 +4,8 @@
 
 All names, numbers and addresses below are made up.
 """
+import os as _os
+_os.environ['TPC_TEST'] = '1'   # blocked-file messages in tests are expected, not GitHub errors
 import json
 import os
 import shutil

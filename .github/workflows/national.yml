@@ -1,0 +1,68 @@
+name: National federal layer (weekly)
+# docs/NATIONWIDE.md Phase A. Downloads each national file once, builds one small JSON per county,
+# checks it, publishes it as the `nat-data` release asset (replaced weekly; never in git), archives the raw
+# national files once a month, then redeploys the site (build.yml adds the county files to site/nat/).
+on:
+  schedule:
+    - cron: '41 5 * * 1'   # Mondays 05:41 UTC
+  workflow_dispatch: {}
+permissions:
+  contents: write   # release assets
+  actions: write    # start build.yml
+concurrency:
+  group: national
+  cancel-in-progress: false
+jobs:
+  national:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test publication rules
+        run: python -m unittest discover -s collector -p 'test_*.py'
+      - name: Build the national layer
+        run: python collector/national.py nat --cache nat-cache
+      - name: Previous build (for the row-count check)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download nat-data -p meta.json -O prev-meta.json || echo "no previous build"
+      - name: Check before publishing (privacy, dates, coordinates, row counts)
+        run: python collector/check_national.py nat prev-meta.json
+      - name: Report
+        if: always()
+        run: |
+          echo '## National layer' >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json;m=json.load(open('nat/meta.json'));print(json.dumps({k:m[k] for k in ('built','stats','bytes','suppressions_applied')},indent=1))" >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the built county files (nat-data release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf nat-latest.tar.gz nat
+          cp nat/meta.json meta.json
+          sha256sum nat-latest.tar.gz > nat-latest.tar.gz.sha256
+          gh release view nat-data >/dev/null 2>&1 || gh release create nat-data --title "National layer (built data)" --notes "Built county files for the site (collector/national.py), replaced every week. Not raw records: the raw national files are archived monthly in the national-raw-YYYY-MM releases, with SHA-256 in meta.json."
+          gh release upload nat-data nat-latest.tar.gz nat-latest.tar.gz.sha256 meta.json --clobber
+      - name: Archive the raw national files (once a month; contact-bearing files are SHA-256 only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="national-raw-$(date -u +%Y-%m)"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "raw archive $TAG already exists"; exit 0; fi
+          python - <<'EOF'
+          import json, os
+          m = json.load(open('nat/meta.json'))
+          keep = [s['file'] for s in m['sources'].values() if s.get('raw_published')]
+          open('raw-files.txt', 'w').write('\n'.join(os.path.join('nat-cache', f) for f in keep))
+          json.dump(m['sources'], open('national-raw-manifest.json', 'w'), indent=1)
+          EOF
+          gh release create "$TAG" --title "National raw files $TAG" --notes "Unchanged national downloads used by the national layer this month, with SHA-256 in national-raw-manifest.json. Files with named contact details (EPA SDWA download) are not published; their SHA-256 is in the manifest."
+          xargs -a raw-files.txt gh release upload "$TAG" national-raw-manifest.json
+      - name: Redeploy the site with the new county files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref main

@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 120
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,6 +87,15 @@ jobs:
             mkdir -p site/sec && git archive FETCH_HEAD sec | tar -x -C site --strip-components=0
             echo "SEC data: $(cat site/sec/meta.json)" >> "$GITHUB_STEP_SUMMARY"
           else echo "no sec-data branch yet" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Add the national layer (built weekly by national.yml, nat-data release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download nat-data -p nat-latest.tar.gz -p nat-latest.tar.gz.sha256 2>/dev/null && sha256sum -c nat-latest.tar.gz.sha256; then
+            tar -xzf nat-latest.tar.gz -C site && rm nat-latest.tar.gz*
+            python collector/check_national.py site/nat
+            echo "National layer: $(python -c "import json;print(json.load(open('site/nat/meta.json'))['built'])")" >> "$GITHUB_STEP_SUMMARY"
+          else echo "no national layer yet" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Apply privacy rules to everything published (registered agents, suppressions.json)
         run: |
           python collector/privacy.py apply site/data site/sec
@@ -95,4 +104,11 @@ jobs:
         with:
           path: site
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true   # GitHub sometimes can't find its own Pages upload; try once more below
+      - name: Wait before retrying the deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 90
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

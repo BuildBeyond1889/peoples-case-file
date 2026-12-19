@@ -1317,8 +1317,9 @@ Everything below is what the site showed, built only from public records. “Lin
     const mines = Object.values(mineById).filter((f) => (f.properties.name || '').toLowerCase().includes(q)).slice(0, 8);
     const fams = Object.values(families).filter((f) => (f.controller || '').toLowerCase().includes(q))
       .sort((a, b) => (b.mines || []).length - (a.mines || []).length).slice(0, 8);
-    if (mines.length || fams.length) {
-      show(`<p class="eyebrow">RESULTS FOR “${esc($('q').value.trim())}”</p>
+    const natHtml = window.NAT ? await window.NAT.search($('q').value.trim()).catch(() => '') : '';
+    if (mines.length || fams.length || natHtml) {
+      show(`<p class="eyebrow">RESULTS FOR “${esc($('q').value.trim())}”</p>${natHtml}
         ${fams.length ? `<details open><summary>Controllers (${fams.length})</summary><ul class="mines-list">${fams.map((f) =>
           `<li><button type="button" data-fam="${esc(f.controller_id)}"><span>${isPersonCtl(f.controller, f.controller_type) ? esc(leadCompany((f.operators || []).map((o) => o.name))) + ' <span class="muted-s">· listed controller: ' + esc(f.controller) + ' (individual)</span>' : esc(f.controller)}</span><span class="count">${num((f.mines || []).length)} mines</span></button></li>`).join('')}</ul></details>` : ''}
         ${mines.length ? `<details open><summary>Mines (${mines.length})</summary><ul class="mines-list">${mines.map((f) =>
@@ -1656,7 +1657,7 @@ Everything below is what the site showed, built only from public records. “Lin
     } catch (err) { b.textContent = 'retry'; b.disabled = false; }
   });
 
-  const PLACES = { harlan: { center: [-83.25, 36.87], zoom: 10 }, flint: { center: [-83.69, 43.01], zoom: 11 } };
+  const PLACES = { harlan: { center: [-83.25, 36.87], zoom: 10 }, flint: { center: [-83.69, 43.01], zoom: 11 }, us: { center: [-96.5, 38.5], zoom: 3.6 } };
   async function route() {
     const h = location.hash.replace(/^#/, '');
     const onMap = h.startsWith('map');
@@ -1664,6 +1665,12 @@ Everything below is what the site showed, built only from public records. “Lin
     const onTree = h === 'tree' || h.startsWith('tree/') || h.startsWith('co/');
     const onReq = h === 'requests' || h.startsWith('requests/');
     const onHow = h === 'how' || h.startsWith('how-'), onCorr = h === 'corrections', onCheck = h === 'check';
+    const onCounty = h.startsWith('county/');
+    document.body.classList.toggle('on-county', onCounty);
+    if (onCounty) {
+      document.body.classList.remove('on-home', 'on-family', 'on-tree', 'on-req', 'on-how', 'on-corr', 'on-check');
+      window.scrollTo(0, 0); await ready; window.NAT.renderCounty(h.split('/')[1].replace(/\D/g, ''), $('countyPage')); return;
+    }
     document.body.classList.toggle('on-how', onHow);
     document.body.classList.toggle('on-corr', onCorr);
     document.body.classList.toggle('on-check', onCheck);
@@ -1693,6 +1700,7 @@ Everything below is what the site showed, built only from public records. “Lin
     requestAnimationFrame(() => map.resize());
     const sub = h.split('/')[1];
     if (PLACES[sub]) map.jumpTo(PLACES[sub]);
+    if (sub === 'c' && window.NAT) { await ready; window.NAT.flyTo(h.split('/')[2]); }
     if (pendingMap) { await ready; const fn = pendingMap; pendingMap = null; fn(); }
     if (sub === 'flags') {
       await ready;
@@ -1717,6 +1725,7 @@ Everything below is what the site showed, built only from public records. “Lin
     pendingMap = () => showLetter(key);
     location.hash = '#map/harlan';
   });
+  ready.then(() => { if (window.NAT) window.NAT.init({ map, show, esc, num, usd, getJSON, recordActions, flagsHtml }); });
   ready.then(() => {
     renderHomePending();
     const mines = Object.values(mineById);

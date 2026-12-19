@@ -1,4 +1,6 @@
 """D9 source holds: MiEnviro (HOLD-MI-mienviro-2026-11-29) cannot be contacted or reach any public output."""
+import os as _os
+_os.environ['TPC_TEST'] = '1'   # blocked-file messages in tests are expected, not GitHub errors
 import copy
 import json
 import os

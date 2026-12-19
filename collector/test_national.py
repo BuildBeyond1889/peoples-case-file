@@ -1,0 +1,155 @@
+"""Tests for the national layer: flag rules, location checks, privacy (suppressions, contact columns), publish check."""
+import os as _os
+_os.environ['TPC_TEST'] = '1'   # blocked-file messages in tests are expected, not GitHub errors
+import json, os, shutil, sys, tempfile, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import national as N  # noqa: E402
+import check_national as C  # noqa: E402
+
+CTY = {'21095': {'fips': '21095', 'name': 'Harlan County', 'state': 'KY', 'center': [-83.22, 36.86], 'radius_km': 21.3},
+       '21013': {'fips': '21013', 'name': 'Bell County', 'state': 'KY', 'center': [-83.68, 36.73], 'radius_km': 18.0}}
+
+
+class Flags(unittest.TestCase):
+    def test_serious_no_enforcement_is_high(self):
+        f, lvl = N.silence_flags({'FAC_SNC_FLG': 'Y', 'FAC_FORMAL_ACTION_COUNT': '0', 'FAC_QTRS_WITH_NC': '2'})
+        self.assertEqual(f, ['serious_no_enforcement'])
+        self.assertEqual(lvl, 2)
+
+    def test_not_inspected_only_with_problems(self):
+        self.assertEqual(N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '0'})[0], [])
+        f, lvl = N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '5', 'FAC_TOTAL_PENALTIES': '100'})
+        self.assertEqual(f, ['not_inspected'])
+        self.assertEqual(lvl, 2)
+
+    def test_repeat_violations_no_penalty(self):
+        f, lvl = N.silence_flags({'FAC_QTRS_WITH_NC': '6', 'FAC_TOTAL_PENALTIES': '0', 'FAC_DAYS_LAST_INSPECTION': '30'})
+        self.assertEqual((f, lvl), (['violations_no_penalty'], 1))
+        self.assertEqual(N.silence_flags({'FAC_QTRS_WITH_NC': '9', 'FAC_TOTAL_PENALTIES': '0', 'FAC_DAYS_LAST_INSPECTION': '30'})[1], 2)
+
+    def test_flag_codes_have_labels(self):
+        for codes in (['serious_no_enforcement'], ['violations_no_penalty'], ['not_inspected'], ['no_inspection_record']):
+            for c in codes:
+                self.assertIn(c, N.FLAG_LABELS)
+
+
+class Location(unittest.TestCase):
+    def test_loc_ok(self):
+        self.assertEqual(N.loc_ok(CTY['21095'], (-83.3, 36.9)), 1)
+        self.assertEqual(N.loc_ok(CTY['21095'], (-90.0, 40.0)), 0)
+        self.assertEqual(N.loc_ok(CTY['21095'], None), 0)
+
+    def test_nearest_only_within_state_and_distance(self):
+        N._BY_STATE.clear()
+        self.assertEqual(N.nearest(CTY, '21', (-83.66, 36.75)), '21013')
+        self.assertIsNone(N.nearest(CTY, '21', (-100.0, 45.0)))
+        self.assertIsNone(N.nearest(CTY, '47', (-83.66, 36.75)))
+        N._BY_STATE.clear()
+
+    def test_msha_positive_longitude_flipped(self):
+        self.assertEqual(N.lonlat('36.8', '83.2', flip=True), (-83.2, 36.8))
+        self.assertIsNone(N.lonlat('36.8', '83.2'))
+
+    def test_county_key_ignores_words(self):
+        self.assertEqual(N.county_key('LA', 'St. Bernard Parish'), N.county_key('LA', 'SAINT BERNARD'))
+
+
+class Privacy(unittest.TestCase):
+    def test_no_contact_columns(self):
+        for cols in (N.FAC_COLS, N.MINE_COLS, N.TRI_COLS, N.WATER_COLS):
+            self.assertFalse([c for c in cols if C.FORBIDDEN_COLS.search(c)], cols)
+        self.assertFalse([c for c in N.SDWA_SYSTEM_FIELDS if C.FORBIDDEN_COLS.search(c)])
+        self.assertIn('sdwa', N.WITHHELD_RAW)
+
+    def test_suppression_record_and_field(self):
+        mine = ['4401234', 'Test Mine', -83.2, 36.8] + [None] * (len(N.MINE_COLS) - 4)
+        fac = ['110000000001', 'Plant', -83.2, 36.8] + [None] * (len(N.FAC_COLS) - 4)
+        d = {'fac': [fac], 'mines': [mine], 'tri': [], 'water': []}
+        items = [{'id': 'P-9001', 'status': 'temporary', 'scope': 'record', 'match': {'file': 'county.json', 'key': 'id', 'value': '4401234'}},
+                 {'id': 'P-9002', 'status': 'confirmed', 'scope': 'field', 'fields': ['name'], 'match': {'file': '*', 'key': 'frs', 'value': '110000000001'}}]
+        counts = {}
+        N.suppress(d, items, counts)
+        self.assertEqual(d['mines'], [])
+        self.assertIsNone(d['fac'][0][1])
+        self.assertEqual(counts, {'P-9001': 1, 'P-9002': 1})
+
+
+class Penalties(unittest.TestCase):
+    def test_shared_action_counted_once(self):
+        def site(frs, pen, date):
+            r = [None] * len(N.FAC_COLS)
+            r[0], r[10], r[12] = frs, pen, date
+            return r
+        listed = [site('1', 4150000, '2023-05-01'), site('2', 4150000, '2023-05-01'), site('3', 4150000, '2023-05-01'),
+                  site('4', 105000, '2022-01-01'), site('5', 500, None), site('6', 500, None), site('7', 0, None)]
+        self.assertEqual(N.shared_once(listed), 4150000 + 105000 + 500 + 500)
+
+
+class People(unittest.TestCase):
+    def test_individual_names(self):
+        self.assertTrue(N.is_person('Boone Harold-Dennis & Harold Jr', 'COMPANY'))
+        self.assertTrue(N.is_person('Acme Mining LLC', 'PERSON'))
+        self.assertFalse(N.is_person('Kanawha Eagle Mining, LLC', 'COMPANY'))
+        self.assertFalse(N.is_person('Sev.en Global Investments a.s.'))
+
+
+class Clean(unittest.TestCase):
+    def test_contact_in_names_withheld(self):
+        self.assertEqual(N.clean('someone@example.com', 'BLANK'), 'BLANK')
+        self.assertEqual(N.clean('Acme Sand LLC 606-555-1234'), 'Acme Sand LLC [number withheld]')
+        self.assertEqual(N.clean('Acme Plant'), 'Acme Plant')
+        self.assertIsNone(N.clean(''))
+        for s in ('a@b.co', 'X 606-555-1234', 'Parcel 123-456-7890-0001'):
+            v = N.clean(s, 'BLANK')
+            self.assertFalse(C.EMAIL.search(v) or C.PHONE.search(v), v)
+
+
+class PublishCheck(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.d, 'c'))
+        self.meta = {'cols': {'fac': N.FAC_COLS, 'mines': N.MINE_COLS, 'tri': N.TRI_COLS, 'water': N.WATER_COLS},
+                     'stats': {'epa': {'listed': 1000}, 'mines': {'mines': 10}, 'tri': {'facilities': 5}, 'water': {'placed': 5}}}
+        json.dump(self.meta, open(os.path.join(self.d, 'meta.json'), 'w'))
+        rows = [[f'{i:05d}', 'X', 'KY', -83, 37, 10, 0, 0, 0, 0, 0] for i in range(3001)]
+        json.dump({'cols': [], 'rows': rows}, open(os.path.join(self.d, 'counties.json'), 'w'))
+        json.dump({'cols': [], 'rows': []}, open(os.path.join(self.d, 'search.json'), 'w'))
+        for r in rows:
+            self.county(r[0], [])
+
+    def county(self, f, fac):
+        json.dump({'fac': fac, 'mines': [], 'tri': [], 'water': []}, open(os.path.join(self.d, 'c', f + '.json'), 'w'))
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def row(self, name='Plant', date='2020-01-01'):
+        r = [None] * len(N.FAC_COLS)
+        r[0], r[1], r[2], r[3], r[11] = '1', name, -83.0, 37.0, date
+        return r
+
+    def test_clean_passes(self):
+        self.county('00001', [self.row()])
+        self.assertEqual(C.check(self.d, today='2026-12-19'), [])
+
+    def test_email_phone_future_blocked(self):
+        self.county('00001', [self.row('call jane@example.com')])
+        self.county('00002', [self.row('Plant 606-555-1234')])
+        self.county('00003', [self.row(date='2099-01-01')])
+        probs = ' '.join(C.check(self.d, today='2026-12-19'))
+        for word in ('email', 'phone', 'future'):
+            self.assertIn(word, probs)
+
+    def test_big_drop_blocked(self):
+        prev = {'stats': {'epa': {'listed': 2000}}}
+        self.assertTrue(any('dropped' in p for p in C.check(self.d, prev, today='2026-12-19')))
+
+    def test_contact_column_blocked(self):
+        self.meta['cols']['water'] = N.WATER_COLS + ['admin_name']
+        json.dump(self.meta, open(os.path.join(self.d, 'meta.json'), 'w'))
+        self.assertTrue(any('person-contact' in p for p in C.check(self.d, today='2026-12-19')))
+
+
+if __name__ == '__main__':
+    unittest.main()

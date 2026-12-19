@@ -60,8 +60,18 @@ def fetch(url, params=None, headers=None, timeout=300):
     if params:
         url = url + '?' + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        body = r.read()
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = r.read()
+            break
+        except urllib.error.HTTPError as e:
+            # "Too many requests" / temporarily unavailable: wait as asked (capped), then try again
+            if e.code not in (429, 502, 503, 504) or attempt == 4:
+                raise
+            wait = min(int(e.headers.get('Retry-After') or 0) or 30 * (attempt + 1), 180)
+            log(f'  {e.code} from {urllib.parse.urlparse(url).netloc}; retrying in {wait}s')
+            time.sleep(wait)
     if body[:2] == b'\x1f\x8b':      # some servers gzip even when not asked
         import gzip
         body = gzip.decompress(body)
@@ -2093,6 +2103,22 @@ def write_json(name, obj):
     return name
 
 
+def live_facilities_fallback(report):
+    """EPA's facility service refused every request (e.g. 429 Too Many Requests): keep the facilities already
+    published on the site instead of publishing none. Each keeps its own as_of date, so the page shows how old it is."""
+    try:
+        url, body = fetch(PAGES_URL + 'data/facilities.geojson?t=' + str(int(time.time())))
+        feats = json.loads(body).get('features', [])
+    except Exception as e:
+        log('ECHO fallback: no live facilities to keep:', repr(e))
+        return []
+    if feats:
+        report['echo_fallback'] = {'kept_live_facilities': len(feats), 'as_of': sorted({f['properties'].get('as_of') for f in feats if f['properties'].get('as_of')})[:3],
+                                   'why': 'EPA ECHO refused the request; facilities kept from the last good build'}
+        log(f'ECHO fallback: kept {len(feats)} facilities from the live site')
+    return feats
+
+
 def main():
     if held := source_holds.install_guard():                 # D9: no request reaches a held host
         log('Source holds active:', ', '.join(h['id'] for h in held))
@@ -2113,7 +2139,9 @@ def main():
         except Exception as e:
             log(f'ECHO {area_id} failed:', repr(e))
             report.setdefault('echo_errors', []).append(f'{area_id}: {e!r}')
-    if facilities:
+    if not facilities:
+        facilities = live_facilities_fallback(report)
+    if facilities and not report.get('echo_fallback'):
         try:
             report['npdes_enriched'] = npdes_enrich(facilities)
         except Exception as e:

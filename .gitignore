@@ -3,3 +3,6 @@ __pycache__/
 archive/
 site/data/*
 !site/data/sample.geojson
+site/nat/
+nat/
+nat-cache/

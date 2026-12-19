@@ -1,0 +1,258 @@
+// The People's Case: national federal layer (docs/NATIONWIDE.md, Phase A).
+// Reads nat/meta.json, nat/counties.json, nat/c/<FIPS>.json and nat/search.json, written by collector/national.py.
+// app.js calls NAT.init(T) once its map and data are ready; T carries the shared helpers.
+(function () {
+  'use strict';
+  const NAT = (window.NAT = {});
+  let T = null, meta = null, idx = [], byFips = {}, searchRows = null;
+  const cache = new Map();                 // fips -> Promise<county>
+  const PILOT = { '21095': 'harlan', '26049': 'flint' };   // richer pilot layers already on the map
+  const MSHA_LOOKUP = 'https://www.msha.gov/mine-data-retrieval-system';
+  const dfr = (frs) => 'https://echo.epa.gov/detailed-facility-report?fid=' + encodeURIComponent(frs);
+  const obj = (cols, r) => { const o = {}; cols.forEach((c, i) => (o[c] = r[i])); return o; };
+  const e = (s) => T.esc(s), n = (x) => T.num(x), usd = (x) => T.usd(x);
+  const lbs = (x) => (x >= 1e6 ? (x / 1e6).toFixed(1).replace(/\.0$/, '') + ' million' : n(x)) + ' lbs';
+  const title = (s) => String(s || '').toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Llc|Lp|Llp|Inc|Co|Corp)\b/g, (m) => m.toUpperCase());
+
+  NAT.load = () => NAT._loaded || (NAT._loaded = Promise.all([T.getJSON('nat/meta.json'), T.getJSON('nat/counties.json')])
+    .then(([m, c]) => { meta = m; idx = c.rows.map((r) => obj(c.cols, r)); for (const x of idx) byFips[x.fips] = x; return true; })
+    .catch(() => false));
+
+  function county(f) {
+    if (!cache.has(f)) cache.set(f, T.getJSON('nat/c/' + f + '.json').then((d) => {
+      d.fac = d.fac.map((r) => obj(meta.cols.fac, r)); d.mines = d.mines.map((r) => obj(meta.cols.mines, r));
+      d.tri = d.tri.map((r) => obj(meta.cols.tri, r)); d.water = d.water.map((r) => obj(meta.cols.water, r));
+      return d;
+    }).catch((err) => { cache.delete(f); throw err; }));
+    return cache.get(f);
+  }
+  const place = (c) => `${c.name}, ${c.state}`;
+  const estNote = (x) => (x.county_from === 'l' ? '<p class="note">County estimated from the map location: the agency record has no current county code.</p>' : '')
+    + (!x.loc_ok ? '<p class="note">The location on record is far outside this county, so it isn’t drawn on the map.</p>' : '');
+
+  // ------------------------------------------------------------ flags, in words ----
+  function flagEvidence(code, x) {
+    return {
+      serious_no_enforcement: 'EPA flags significant noncompliance; formal enforcement actions in 5 years: 0',
+      violations_no_penalty: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; penalties on record: $0`,
+      not_inspected: `Last inspection on record: ${x.last_inspection || 'unknown'}; out of compliance ${x.qtrs_nc} of 12 quarters`,
+      no_inspection_record: `No inspection date in EPA data, while out of compliance ${x.qtrs_nc} of 12 quarters`,
+    }[code] || '';
+  }
+  const flagList = (x) => (x.flags || []).map((c) => ({ label: meta.flags[c] || c, evidence: flagEvidence(c, x) }));
+  const programs = (s) => (s || '').split('').map((c) => meta.programs[c]).filter(Boolean).join(', ') || 'none listed';
+  const srcLine = (keys) => `<p class="src">SOURCE: ${keys.map((k) => meta.sources[k]).filter(Boolean).map((s) =>
+    `<a href="${e(s.url)}" target="_blank" rel="noopener">${e(s.title)}</a>${s.year ? ' ' + e(s.year) : ''}, pulled ${e((s.pulled || '').slice(0, 10))}, SHA-256 ${e((s.sha256 || '').slice(0, 12))}…${s.raw_published ? '' : ' (raw file not published: it contains contact details)'}`).join(' · ')}. “Linked to” never means “did this.”</p>`;
+  const ctlLine = (m) => m.controller ? (m.controller_person
+    ? `<p class="muted-s">Listed controller in MSHA records: ${e(m.controller)} (individual, as named in MSHA records)</p>`
+    : `<p>Controlled by <b>${e(m.controller)}</b> <span class="muted-s">(MSHA controller ${e(m.controller_id || '')})</span></p>`) : '';
+
+  // ------------------------------------------------------------ map cards ----
+  function facCard(x, c) {
+    const fl = flagList(x);
+    T.show(`<p class="eyebrow">EPA-REGULATED SITE · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
+      <p class="muted-s">${e(x.city || '')}${x.city ? ' · ' : ''}${x.active ? 'Active' : 'Inactive (enforcement history on record)'}${x.major ? ' · major facility' : ''}</p>
+      <div class="stats"><div class="stat"><span class="k">Out of compliance</span><span class="v ${x.qtrs_nc >= 4 ? 'warm' : ''}">${n(x.qtrs_nc)}</span><span class="s">of the last 12 quarters</span></div>
+        <div class="stat"><span class="k">Formal actions</span><span class="v">${n(x.formal_5y)}</span><span class="s">last 5 years</span></div>
+        <div class="stat"><span class="k">Penalties</span><span class="v">${usd(x.penalties_5y)}</span><span class="s">last 5 years</span></div>
+        <div class="stat"><span class="k">Last inspection</span><span class="v sm">${e(x.last_inspection || 'none')}</span><span class="s">any EPA program</span></div></div>
+      ${x.penalties_5y ? '<p class="note">Penalties are EPA’s 5-year total for this site. One enforcement action can cover several sites, so don’t add sites together.</p>' : ''}
+      ${fl.length ? T.flagsHtml(fl, '', x.level === 2 ? 'high' : 'medium') : ''}
+      <p class="muted-s">EPA programs: ${e(programs(x.programs))}${x.naics ? ' · industry code (NAICS) ' + e(x.naics) : ''}</p>
+      <div class="btns"><a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a><a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
+      ${estNote(x)}${T.recordActions('facility', x.frs, x.name)}${srcLine(['echo'])}`);
+  }
+  function mineCard(x, c) {
+    T.show(`<p class="eyebrow">MINE · ${e(x.kind.toUpperCase())} · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
+      <p class="muted-s">${e(x.type || 'Mine')} · ${e(x.status || 'status unknown')}${x.status_date ? ' since ' + e(x.status_date) : ''} · MSHA mine ID ${e(x.id)}</p>
+      ${x.operator ? (x.operator_person ? `<p>Operator in MSHA records: ${e(x.operator)} <span class="muted-s">(individual, as named in MSHA records)</span></p>` : `<p>Operated by <b>${e(x.operator)}</b></p>`) : ''}${ctlLine(x)}
+      <div class="stats"><div class="stat"><span class="k">Safety citations</span><span class="v">${n(x.citations)}</span><span class="s">${x.first_citation ? e(x.first_citation.slice(0, 4)) + '–' + e((x.last_citation || '').slice(0, 4)) : 'none on record'}</span></div>
+        <div class="stat"><span class="k">Serious (S&amp;S)</span><span class="v ${x.sig_sub ? 'warm' : ''}">${n(x.sig_sub)}</span><span class="s">likely to cause injury</span></div>
+        <div class="stat"><span class="k">Last 5 years</span><span class="v">${n(x.last5)}</span><span class="s">citations issued</span></div>
+        <div class="stat"><span class="k">Penalties paid</span><span class="v">${usd(x.paid)}</span><span class="s">of ${usd(x.proposed)} proposed</span></div></div>
+      <p class="note">All owners over the mine's life. Operator citations only; vacated and contractor citations left out. ${x.operators_ever > 1 ? `This mine has had ${n(x.operators_ever)} operators.` : ''}</p>
+      <div class="btns"><a class="btn primary" href="${MSHA_LOOKUP}" target="_blank" rel="noopener">Look up on MSHA ↗</a><a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
+      ${estNote(x)}${T.recordActions('mine', x.id, x.name)}${srcLine(['msha_mines', 'msha_history', 'msha_viol'])}`);
+  }
+  function triCard(x, c) {
+    T.show(`<p class="eyebrow">TOXIC RELEASE REPORTER · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
+      <p class="muted-s">${e(x.city || '')} · TRI ID ${e(x.tri)}</p>
+      ${x.parent ? `<p>Parent company reported to EPA: <b>${e(x.parent)}</b></p>` : '<p class="muted-s">No parent company reported.</p>'}
+      ${x.foreign_parent ? `<p>Foreign parent reported: <b>${e(x.foreign_parent)}</b></p>` : ''}
+      <div class="stats"><div class="stat"><span class="k">Released ${e(x.year)}</span><span class="v">${lbs(x.lbs)}</span><span class="s">${n(x.chemicals)} chemicals</span></div>
+        <div class="stat"><span class="k">To air</span><span class="v">${lbs(x.air)}</span></div><div class="stat"><span class="k">To water</span><span class="v">${lbs(x.water)}</span></div>
+        <div class="stat"><span class="k">Carcinogens</span><span class="v ${x.carcinogen_lbs ? 'warm' : ''}">${lbs(x.carcinogen_lbs)}</span><span class="s">${x.pfas ? 'reports PFAS' : ''}</span></div></div>
+      <p class="note">Self-reported by the facility to EPA. Releases are legal unless they break a permit: these are amounts, not violations.</p>
+      <div class="btns">${x.frs ? `<a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>` : ''}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
+      ${estNote(x)}${T.recordActions('tri', x.tri, x.name)}${srcLine(['tri'])}`);
+  }
+
+  // ------------------------------------------------------------ map layers ----
+  const loaded = new Map();                 // fips -> county data currently drawn
+  let busy = false, again = false;
+  function feats(list, kind) {
+    const out = [];
+    for (const [f, d] of loaded) {
+      if (PILOT[f]) continue;               // the pilot counties keep their richer layers
+      for (const x of d[kind]) if (x.loc_ok && x.lon != null) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [x.lon, x.lat] },
+        properties: { f, k: kind === 'fac' ? x.frs : kind === 'mines' ? x.id : x.tri, level: x.level || 0, active: x.active ? 1 : (x.status === 'Active' ? 1 : 0), cites: x.citations || 0, lbs: x.lbs || 0 } });
+    }
+    return { type: 'FeatureCollection', features: out };
+  }
+  function redraw() {
+    T.map.getSource('nat-fac').setData(feats(loaded, 'fac'));
+    T.map.getSource('nat-mines').setData(feats(loaded, 'mines'));
+    T.map.getSource('nat-tri').setData(feats(loaded, 'tri'));
+  }
+  async function refresh() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      const m = T.map, z = m.getZoom();
+      const showPts = z >= 8;
+      for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPts && layerOn[id] ? 'visible' : 'none');
+      m.setLayoutProperty('nat-cty', 'visibility', !showPts && layerOn['nat-cty'] ? 'visible' : 'none');
+      if (!showPts) return;
+      const b = m.getBounds(), cen = m.getCenter();
+      const want = idx.filter((c) => { const pad = c.radius_km / 80; return c.lon > b.getWest() - pad && c.lon < b.getEast() + pad && c.lat > b.getSouth() - pad && c.lat < b.getNorth() + pad; })
+        .sort((a, c) => Math.hypot(a.lon - cen.lng, a.lat - cen.lat) - Math.hypot(c.lon - cen.lng, c.lat - cen.lat)).slice(0, 24);
+      const keep = new Set(want.map((c) => c.fips));
+      for (const f of [...loaded.keys()]) if (!keep.has(f)) loaded.delete(f);
+      const got = await Promise.all(want.filter((c) => !loaded.has(c.fips)).map((c) => county(c.fips).then((d) => [c.fips, d]).catch(() => null)));
+      for (const g of got) if (g && keep.has(g[0])) loaded.set(g[0], g[1]);
+      redraw();
+    } finally { busy = false; if (again) { again = false; refresh(); } }
+  }
+  const layerOn = { 'nat-cty': true, 'nat-fac': true, 'nat-mines': true, 'nat-tri': true };
+  function addLayers() {
+    const m = T.map;
+    const cty = { type: 'FeatureCollection', features: idx.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { f: c.fips, epa: c.epa, high: c.epa_high, mines: c.mines } })) };
+    m.addSource('nat-cty', { type: 'geojson', data: cty });
+    for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) m.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    const before = m.getLayer('mines') ? 'mines' : undefined;   // national points sit under the pilot layers
+    m.addLayer({ id: 'nat-cty', type: 'circle', source: 'nat-cty', paint: {
+      'circle-color': ['step', ['get', 'high'], '#33505E', 5, '#A87A70', 25, '#EE7D67'],
+      'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'epa']], 0, 2, 30, 5, 120, 14],
+      'circle-opacity': 0.75, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 0.6 } }, before);
+    m.addLayer({ id: 'nat-fac', type: 'circle', source: 'nat-fac', layout: { visibility: 'none', 'circle-sort-key': ['get', 'level'] }, paint: {
+      'circle-color': ['match', ['get', 'level'], 2, '#EE7D67', 1, '#A87A70', ['case', ['==', ['get', 'active'], 1], '#86B6CC', '#4A525E']],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'level'], 2, 4, 1, 3, 1.6], 13, ['match', ['get', 'level'], 2, 8, 1, 6, 4]],
+      'circle-opacity': 0.85, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 0.6 } }, before);
+    m.addLayer({ id: 'nat-tri', type: 'circle', source: 'nat-tri', layout: { visibility: 'none' }, paint: {
+      'circle-color': '#C39BD3', 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'lbs']], 0, 3, 1000, 7, 4000, 14],
+      'circle-opacity': 0.85, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
+    m.addLayer({ id: 'nat-mines', type: 'circle', source: 'nat-mines', layout: { visibility: 'none', 'circle-sort-key': ['get', 'cites'] }, paint: {
+      'circle-color': ['case', ['==', ['get', 'active'], 1], '#E3A44E', '#5A6270'],
+      'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 3, 10, 7, 40, 14],
+      'circle-opacity': 0.9, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
+    m.on('click', 'nat-cty', (ev) => { location.hash = '#county/' + ev.features[0].properties.f; });
+    const pick = (kind, card) => async (ev) => {
+      if (m.queryRenderedFeatures(ev.point).some((f) => ['mines', 'facilities', 'tri', 'water'].includes(f.layer.id))) return;   // pilot layer on top wins
+      const p = ev.features[0].properties, d = await county(p.f), key = kind === 'fac' ? 'frs' : kind === 'mines' ? 'id' : 'tri';
+      const x = d[kind].find((r) => String(r[key]) === String(p.k)); if (x) card(x, byFips[p.f] || d);
+    };
+    m.on('click', 'nat-fac', pick('fac', facCard)); m.on('click', 'nat-mines', pick('mines', mineCard)); m.on('click', 'nat-tri', pick('tri', triCard));
+    for (const id of ['nat-cty', 'nat-fac', 'nat-mines', 'nat-tri']) {
+      m.on('mouseenter', id, () => (m.getCanvas().style.cursor = 'pointer')); m.on('mouseleave', id, () => (m.getCanvas().style.cursor = ''));
+    }
+    m.on('moveend', refresh);
+    $l().insertAdjacentHTML('beforeend', `<p class="eyebrow natsep">EVERY US COUNTY · FEDERAL RECORDS</p>
+      ${[['nat-cty', 'Counties (zoomed out)', n(idx.length)], ['nat-fac', 'EPA-regulated sites', n(meta.stats.epa.listed)], ['nat-mines', 'Mines', n(meta.stats.mines.mines)], ['nat-tri', 'Toxic release reporters', n(meta.stats.tri.facilities)]]
+        .map(([id, name, c]) => `<label><input type="checkbox" data-nat="${id}" checked>${e(name)} <span class="count">${c}</span><span class="tag">national</span></label>`).join('')}
+      <p class="muted-s">Zoom in to see sites. Data built ${e(meta.built)}.</p>`);
+    $l().addEventListener('change', (ev) => { const id = ev.target.dataset.nat; if (!id) return; layerOn[id] = ev.target.checked; refresh(); });
+    refresh();
+  }
+  const $l = () => document.getElementById('layerList');
+
+  NAT.init = async (t) => {
+    T = t;
+    if (!(await NAT.load())) return;
+    addLayers();
+  };
+  NAT.flyTo = async (f) => { await NAT.load(); const c = byFips[f]; if (c) T.map.jumpTo({ center: [c.lon, c.lat], zoom: Math.max(8.2, 11.5 - Math.log2(Math.max(c.radius_km, 5) / 5)) }); };
+
+  // ------------------------------------------------------------ county page ----
+  function summary(c, d) {
+    const k = d.counts, s = [];
+    const closed = k.epa_listed - k.epa_active;
+    s.push(`${place(c)} has ${n(k.epa_active)} active EPA-regulated sites on record${closed ? `, plus ${n(closed)} closed sites with an enforcement history` : ''}.`);
+    if (k.epa_high) s.push(`${n(k.epa_high)} of them have high-priority silence flags: serious problems on record, with little or no response from regulators.`);
+    else if (k.epa_flagged) s.push(`${n(k.epa_flagged)} of them have silence flags: problems on record with little response.`);
+    if (k.mines) s.push(`MSHA lists ${n(k.mines)} mines here (${n(k.mines_active)} active), with ${n(k.mine_citations)} safety citations over the years.`);
+    if (k.tri) s.push(`${n(k.tri)} facilities reported releasing ${lbs(k.tri_lbs)} of toxic chemicals in ${e(meta.sources.tri.year)}.`);
+    if (k.water_systems) s.push(`${n(k.water_systems)} community water systems serve the county${k.water_health_last5 ? `, with ${n(k.water_health_last5)} health-based violations in the last 5 years` : ', with no health-based violations in the last 5 years'}.`);
+    return s.join(' ');
+  }
+  const LIMIT = 150;
+  function table(rows, head, rowFn, id) {
+    if (!rows.length) return '<p class="muted-s">None on record.</p>';
+    return `${rows.length > 12 ? `<input type="search" class="ffilter" data-filter="${id}" placeholder="Filter by name or town">` : ''}
+      <ul class="natlist" id="${id}">${rows.slice(0, LIMIT).map(rowFn).join('')}</ul>
+      ${rows.length > LIMIT ? `<p class="muted-s" id="${id}-more">Showing ${LIMIT} of ${n(rows.length)}. <button type="button" class="linkbtn" data-more="${id}">Show all</button></p>` : ''}`;
+  }
+  NAT.renderCounty = async (f, el) => {
+    el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading county…</p></div>';
+    if (!(await NAT.load()) || !byFips[f]) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">County not found</h1><p>No national data for that county yet.</p><p><a href="#">Home</a></p></div>'; return; }
+    const c = byFips[f]; let d;
+    try { d = await county(f); } catch (err) { el.innerHTML = '<div class="fp-wrap prose"><p class="flag">This county’s file didn’t load. Try again.</p></div>'; return; }
+    const k = d.counts, flagged = d.fac.filter((x) => x.level > 0);
+    const facRow = (x) => `<li data-t="${e((x.name + ' ' + (x.city || '')).toLowerCase())}"><button type="button" data-nf="${e(x.frs)}"><span>${e(x.name)} <span class="muted-s">${e(x.city || '')}${x.active ? '' : ' · inactive'}</span></span><span class="count ${x.level === 2 ? 'hot' : ''}">${x.level ? (x.level === 2 ? 'high' : 'flag') : x.penalties_5y ? usd(x.penalties_5y) : x.qtrs_nc ? n(x.qtrs_nc) + ' qtrs' : ''}</span></button></li>`;
+    const mineRow = (x) => `<li data-t="${e((x.name + ' ' + (x.operator || '')).toLowerCase())}"><button type="button" data-nm="${e(x.id)}"><span>${e(x.name)} <span class="muted-s">${e(x.operator || '')}${x.operator_person ? ' (individual, as named in MSHA records)' : ''} · ${e(x.status || '')}</span></span><span class="count">${n(x.citations)} citations</span></button></li>`;
+    const triRow = (x) => `<li data-t="${e((x.name + ' ' + (x.parent || '')).toLowerCase())}"><button type="button" data-nt="${e(x.tri)}"><span>${e(x.name)} <span class="muted-s">${x.parent ? 'parent: ' + e(x.parent) : ''}</span></span><span class="count">${lbs(x.lbs)}</span></button></li>`;
+    const waterRow = (x) => `<li data-t="${e(x.name.toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${x.population ? n(x.population) + ' people · ' : ''}${e(x.source || '')} · ${e(x.pwsid)}</span></span><span class="count ${x.health_last5 ? 'hot' : ''}">${n(x.health_last5)} health-based (5 yrs) · ${n(x.violations)} total</span></li>`;
+    el.innerHTML = `<div class="fp-wrap prose wide">
+      <div class="fp-crumb"><a href="#">Home</a> / <a href="#map">Map</a> / <span>${e(place(c))}</span></div>
+      <header><p class="eyebrow">COUNTY · FIPS ${e(f)} · FEDERAL RECORDS</p><h1 class="serif">${e(place(c))}</h1>
+      <p class="lede2">${summary(c, d)}</p></header>
+      <div class="btns"><a class="btn primary" href="#map/c/${e(f)}">See it on the map</a>${PILOT[f] ? `<a class="btn" href="#map/${PILOT[f]}">Pilot area: more detail</a>` : ''}<a class="btn" href="#how-national">How this works</a></div>
+      <div class="statstrip">${[[n(k.epa_active), 'active EPA sites'], [n(k.epa_high), 'high-priority flags'], ['~' + usd(k.epa_penalties_5y), 'EPA penalties, 5 yrs (shared actions counted once)'], [n(k.mines), 'mines'], [n(k.mine_citations), 'mine citations'], [n(k.tri), 'toxic release reporters'], [n(k.water_systems), 'water systems']]
+        .map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>
+      <article><h2>Silence flags (${n(flagged.length)})</h2><p class="muted-s">Questions worth asking the agency, not findings of wrongdoing. High priority first.</p>${table(flagged, '', facRow, 'nl-flag')}</article>
+      <article><h2>EPA-regulated sites (${n(d.fac.length)})</h2><p class="muted-s">Active sites, plus closed sites with any enforcement on record. ${n(k.epa_sites - k.epa_listed)} closed sites with nothing on record are counted but not listed.</p>${table(d.fac, '', facRow, 'nl-fac')}</article>
+      <article><h2>Mines (${n(d.mines.length)})</h2>${table(d.mines, '', mineRow, 'nl-mine')}</article>
+      <article><h2>Toxic release reporters (${n(d.tri.length)})</h2><p class="muted-s">Self-reported to EPA for ${e(meta.sources.tri.year)}. Parent companies as reported.</p>${table(d.tri, '', triRow, 'nl-tri')}</article>
+      <article><h2>Drinking water (${n(d.water.length)})</h2><p class="muted-s">Active community water systems serving this county, most health-based violations first.</p>${table(d.water, '', waterRow, 'nl-water')}</article>
+      <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
+        <li>✓ EPA-regulated sites, compliance, enforcement and penalties (ECHO)</li><li>✓ Mines, operators, controllers and safety citations (MSHA)</li>
+        <li>✓ Toxic releases and reported parent companies (TRI)</li><li>✓ Community drinking-water systems and violations (SDWIS)</li>
+        <li>✗ Neighborhood EJ score: not built nationally yet</li><li>✗ State permits and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
+        <li>✗ State business registry, state campaign money: not connected yet</li></ul>
+        <p class="muted-s">A blank here means “not collected”, never “clean”.</p></article>
+      <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>
+      ${srcLine(['echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'gaz'])}
+    </div>`;
+    el.oninput = (ev) => { const t = ev.target.closest('[data-filter]'); if (!t) return; const v = t.value.toLowerCase().trim(), ul = document.getElementById(t.dataset.filter);
+      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow] }[id];
+      const tmp = document.createElement('ul'); tmp.innerHTML = rows[0].map(rows[1]).join('');
+      ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
+      const more = document.getElementById(id + '-more'); if (more) more.hidden = !!v; };
+    el.onclick = (ev) => {
+      const m = ev.target.closest('[data-more]');
+      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow] }[id];
+        document.getElementById(id).innerHTML = rows[0].map(rows[1]).join(''); m.parentElement.remove(); return; }
+      const go = (find, card) => { location.hash = '#map/c/' + f; setTimeout(() => card(find, c), 400); };
+      const a = ev.target.closest('[data-nf]'); if (a) return go(d.fac.find((x) => x.frs === a.dataset.nf), facCard);
+      const b = ev.target.closest('[data-nm]'); if (b) return go(d.mines.find((x) => x.id === b.dataset.nm), mineCard);
+      const t = ev.target.closest('[data-nt]'); if (t) return go(d.tri.find((x) => x.tri === t.dataset.nt), triCard);
+    };
+  };
+
+  // ------------------------------------------------------------ search ----
+  NAT.search = async (q) => {
+    if (!(await NAT.load())) return '';
+    const v = q.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+    const words = v.replace(/\b(county|parish|borough)\b/g, '').trim();
+    const st = (v.match(/\b([a-z]{2})$/) || [])[1];
+    const cties = idx.filter((c) => { const nm = c.name.toLowerCase().replace(/\b(county|parish|borough|census area|municipality)\b/g, '').trim();
+      const w = st ? words.replace(/\s[a-z]{2}$/, '').trim() : words; return w && nm.startsWith(w) && (!st || c.state.toLowerCase() === st); }).slice(0, 12);
+    if (!searchRows) { try { const s = await T.getJSON('nat/search.json'); searchRows = s.rows; } catch (err) { searchRows = []; } }
+    const cos = v.length < 3 ? [] : searchRows.filter((r) => (r[2] || '').toLowerCase().includes(v)).sort((a, b) => b[3].length - a[3].length).slice(0, 15);
+    if (!cties.length && !cos.length) return '';
+    const label = { controller: 'MSHA controller', operator: 'Mine operator', parent: 'Parent company (TRI)' };
+    return `${cties.length ? `<details open><summary>Counties (${cties.length})</summary><ul class="mines-list">${cties.map((c) =>
+      `<li><a class="rowlink" href="#county/${e(c.fips)}"><span>${e(place(c))}</span><span class="count">${n(c.epa)} EPA sites</span></a></li>`).join('')}</ul></details>` : ''}
+      ${cos.length ? `<details open><summary>Companies, every county (${cos.length})</summary><ul class="mines-list">${cos.map((r) =>
+        `<li><span><b>${e(r[2])}</b> <span class="muted-s">${e(label[r[0]])} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}</span><br>${r[3].slice(0, 8).map((f) => byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '').join(' · ')}${r[3].length > 8 ? ' …' : ''}</span></li>`).join('')}</ul></details>` : ''}`;
+  };
+})();

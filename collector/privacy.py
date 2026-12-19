@@ -332,7 +332,7 @@ def main(argv):
         return 0
     probs = check_dirs(argv[1:])
     for p in probs:
-        print(f'::error title=Privacy check::{p}')
+        print(('' if os.environ.get('TPC_TEST') else '::error ') + f'title=Privacy check::{p}')
     print(f'Privacy check: {len(probs)} problem(s).' if probs else 'Privacy check passed.')
     return 1 if probs else 0
 

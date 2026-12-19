@@ -86,7 +86,7 @@ def main(argv):
         bad += check_dir(target) if os.path.isdir(target) else check_tar(target)
     if bad:
         for p, why in bad[:50]:
-            print(f'::error title=Public archive blocked::{p}: {why}')
+            print(('' if os.environ.get('TPC_TEST') else '::error ') + f'title=Public archive blocked::{p}: {why}')
         print(f'BLOCKED: {len(bad)} file(s) that must not be published were found in {", ".join(argv)}. '
               'Nothing was uploaded. See collector/check_public_archive.py.')
         return 1

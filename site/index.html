@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body class="on-home">
 <header class="top">
@@ -47,7 +47,7 @@
     </form>
   </div>
   <div class="ways">
-    <a class="way" href="#map/harlan"><span class="eyebrow">01</span><b>Start from a place</b><span>Your town, a creek, a road. See every mine and permitted site around it, and who runs them.</span></a>
+    <a class="way" href="#map/us"><span class="eyebrow">01</span><b>Start from a place</b><span>Any county in the US. Zoom in to see every mine, EPA-regulated site and toxic release reporter on record, and who runs them.</span></a>
     <a class="way" href="#tree"><span class="eyebrow">00</span><b>Who owns what, anywhere</b><span>Search any registered company on earth. See who it reports as its parent, and every subsidiary in every country.</span></a>
     <a class="way" href="#map/harlan"><span class="eyebrow">02</span><b>Start from a company</b><span>Search a mine operator or controller. Open its family: every mine, every citation, every penalty.</span></a>
     <a class="way hot" href="#map/flags"><span class="eyebrow">03</span><b>Start from the silence</b><span>Sites with serious violations and little or no response from regulators, with a records request ready to send.</span></a>
@@ -63,6 +63,7 @@
   <div id="homePending" class="pending" aria-live="polite"><p class="muted-s">Loading pending permits…</p></div>
 </section>
 <section id="familyPage" class="fampage" aria-label="Controller family"></section>
+<section id="countyPage" class="fampage infopage" aria-label="County"></section>
 <section id="treePage" class="fampage treepage" aria-label="World tree"></section>
 <section id="reqPage" class="fampage reqpage" aria-label="My requests"></section>
 <section id="howPage" class="fampage infopage" aria-label="How this works">
@@ -150,6 +151,15 @@
     <p>The score is the weighted average of those percentiles. You can change the weights on the map; nothing is hidden. Records inside an area count fully and records within a mile count half. Record percentiles compare within the county; Census percentiles compare within the state. A high score means more burden on record, not proof of harm to anyone’s health.</p>
   </article>
 
+  <article id="how-national"><h2>Every county: the national layer</h2>
+    <p>Outside the pilot areas, every US county gets the same federal records, built from each agency's national download once a week: EPA's ECHO list of regulated sites (compliance, enforcement, penalties), MSHA's mines, operators, controllers and safety citations, EPA's Toxics Release Inventory (amounts released and the parent company each facility reports), and EPA's drinking-water records (active community systems and their violations). Records are joined only on official ID numbers, never by name.</p>
+    <p><b>Which EPA sites are listed:</b> every active site, plus closed sites with any enforcement, penalty or warning on record. Closed sites with nothing on record are counted but not listed. Silence flags use the same rules as the pilot areas, and inspection flags appear only where there were problems to inspect (out of compliance in 4 or more of the last 12 quarters).</p>
+    <p><b>Penalties:</b> a site's penalties are EPA's 5-year total for that site. One enforcement action can cover several sites (four permits of one mining company, say), and state actions carry no case number in EPA's data, so county totals count sites with the same amount and the same action date once. That makes county totals an estimate, marked with “~”.</p>
+    <p><b>Locations:</b> if a record's map position is far outside its county, it is listed on the county page but not drawn on the map. Records whose county code is out of date (Connecticut replaced its counties with planning regions in 2022) are placed by their location.</p>
+    <p><b>Not yet national:</b> the Open EJ Score, state permits and comment alerts, state business registries and state campaign money. Each county page says what it has and what it doesn't. A blank means “not collected”, never “clean”.</p>
+    <p><b>People:</b> mine controllers who are individuals are shown only as named in MSHA records, after the operating company, and are not searchable. No contact names, e-mails, phone numbers or mailing addresses are read from the drinking-water files.</p>
+  </article>
+
   <article id="how-people"><h2>People</h2>
     <p>This site is about companies, and about officials in their public roles. Private individuals are never profiled. Where an official filing lists a person (a mine controller in MSHA records, an officer in a state business filing), we show the name exactly as filed, in that role only, with no home address or personal details. Pages lead with the company.</p>
     <p><b>Registered agents.</b> A registered agent only accepts legal papers for a company; it does not own, control or run it. Kentucky records don't say whether an agent is a person or a company, so we show an agent's name only when we are confident it is a company: a legal-entity ending (LLC, Inc., Corporation …) together with a name that is plainly a business, such as a registered-agent service. Individuals, companies named after a person, and anything else we can't classify with confidence are not shown. We never keep agents' addresses. Links to the state's own business records carry a warning: those pages are the state's, and may show details we withhold.</p>
@@ -216,6 +226,7 @@
 </main>
 <footer class="foot">Public records only · every fact links to its source · “linked to” never means “did this” · not legal advice · <a href="#how">How this works</a> · <a href="#corrections">Corrections</a> · <a href="#check">Spot check</a></footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=39"></script>
+<script src="nat.js?v=1"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>
