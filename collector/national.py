@@ -43,7 +43,7 @@ WITHHELD_RAW = {'sdwa'}
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',
-    'violations_no_penalty': 'Repeated violations, no enforcement on record',
+    'violations_no_penalty': 'Repeated violations, no enforcement response on record',
     'warnings_only': 'Repeated violations, warning letters only',
     'not_inspected': 'Problems on record, not inspected in over 5 years',
     'no_inspection_record': 'Problems on record, no inspection on record',
@@ -53,7 +53,7 @@ PROGRAM_LABELS = {'A': 'Air', 'W': 'Water discharge', 'D': 'Drinking water', 'H'
 
 FAC_COLS = ['frs', 'name', 'lon', 'lat', 'city', 'active', 'major', 'programs', 'qtrs_nc', 'formal_5y', 'penalties_5y',
             'last_inspection', 'last_formal', 'snc', 'flags', 'level', 'naics', 'loc_ok', 'county_from',
-            'informal_5y', 'status', 'history', 'water_health_5y']
+            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty']
 MINE_COLS = ['id', 'name', 'lon', 'lat', 'kind', 'type', 'status', 'status_date', 'operator', 'operator_id', 'controller',
              'controller_id', 'controller_person', 'operators_ever', 'citations', 'sig_sub', 'last5', 'proposed', 'paid',
              'first_citation', 'last_citation', 'loc_ok', 'county_from', 'operator_person']
@@ -138,12 +138,15 @@ def inum(v):
 
 
 def iso(s):
+    """ISO date, or None. Dates before 1970 or after today are typing errors in the source (EPA has inspection
+    dates in the year 1016) and are treated as unknown rather than shown."""
     s = (s or '').strip()
     for fmt in ('%m/%d/%Y', '%Y-%m-%d', '%m/%d/%Y %H:%M:%S', '%Y%m%d'):
         try:
-            return dt.datetime.strptime(s[:19], fmt).date().isoformat()
+            d = dt.datetime.strptime(s[:19], fmt).date().isoformat()
         except ValueError:
-            pass
+            continue
+        return d if '1970-01-01' <= d <= TODAY else None
     return None
 
 
@@ -266,34 +269,42 @@ def loc_ok(cty, xy):
 INSPECTED = set('AWH')     # air, water permits, hazardous waste (RCRA): programs whose inspections EPA's facility data carries
 
 
-def silence_flags(r, water_health=None):
-    """Silence detector (v2, 2026-12-19). A flag is a question worth asking, with its evidence, never an accusation.
+def silence_flags(r, water_health=None, today=None):
+    """Silence detector (v2.1, 2026-12-19). A flag is a question worth asking, with its evidence, never an accusation.
     'Silence' means problems on record with NO response on record, so:
-      - warnings (informal actions) and formal actions count as a response;
+      - a warning letter (informal action), formal action or penalty counts as a response only if it falls inside the
+        same 3-year window as the quarters out of compliance (EPA's counts cover 5 years; a letter from before the
+        violations is not a response to them);
       - inspection flags only for programs whose inspections EPA's facility data carries (not drinking water:
         state sanitary surveys are reported unevenly, so a missing date there is a data gap, not evidence);
       - high priority needs a problem that is still open (EPA's current status is not 'No Violation Identified'),
-        and, for drinking-water-only sites, at least one health-based violation (not only missed tests or reports)."""
+        and, for drinking-water-only sites, at least one health-based violation (not only missed tests or reports);
+      - an impossible date (before 1970 or in the future) is treated as unknown, never as evidence."""
+    today = today or TODAY
+    win = str(int(today[:4]) - 3) + today[4:]
     flags = []
     qnc = inum(r.get('FAC_QTRS_WITH_NC')) or 0
     snc = r.get('FAC_SNC_FLG') == 'Y'
     formal = inum(r.get('FAC_FORMAL_ACTION_COUNT')) or 0
-    informal = inum(r.get('FAC_INFORMAL_COUNT')) or 0
     pen = num(r.get('FAC_TOTAL_PENALTIES')) or 0
-    days = inum(r.get('FAC_DAYS_LAST_INSPECTION'))
-    last = r.get('FAC_DATE_LAST_INSPECTION')
+    in_win = lambda k: (iso(r.get(k)) or '') >= win
+    formal_w = formal and in_win('FAC_DATE_LAST_FORMAL_ACTION')
+    pen_w = pen and in_win('FAC_DATE_LAST_PENALTY')
+    informal_w = (inum(r.get('FAC_INFORMAL_COUNT')) or 0) and in_win('FAC_DATE_LAST_INFORMAL_ACTION')
+    raw_last = (r.get('FAC_DATE_LAST_INSPECTION') or '').strip()
+    last = iso(raw_last)
+    days = (dt.date.fromisoformat(today) - dt.date.fromisoformat(last)).days if last else None
     progs = {c for k, c in PROGRAMS if r.get(k) == 'Y'}
-    current = (r.get('FAC_COMPLIANCE_STATUS') or '').strip()
-    resolved = current.startswith('No Violation')
+    resolved = (r.get('FAC_COMPLIANCE_STATUS') or '').strip().startswith('No Violation')
     paperwork_only = progs == {'D'} and water_health == 0
     if snc and formal == 0:
         flags.append('serious_no_enforcement')
-    if qnc >= 4 and pen == 0 and formal == 0:
-        flags.append('violations_no_penalty' if informal == 0 else 'warnings_only')
+    if qnc >= 4 and not formal_w and not pen_w:
+        flags.append('warnings_only' if informal_w else 'violations_no_penalty')
     if qnc >= 4 and progs & INSPECTED:
         if days is not None and days > 5 * 365:
             flags.append('not_inspected')
-        elif days is None and not last:
+        elif not raw_last:                               # a date that exists but is impossible: unknown, not "none"
             flags.append('no_inspection_record')
     level = 0
     if flags:
@@ -340,7 +351,8 @@ def epa_sites(path, cty, by_name, st_fips, water_health=None):
             iso(r.get('FAC_DATE_LAST_FORMAL_ACTION')), 1 if r.get('FAC_SNC_FLG') == 'Y' else 0, flags, level,
             naics[0] if naics else None, loc_ok(cty.get(f), xy), how[0],
             inum(r.get('FAC_INFORMAL_COUNT')) or 0, (r.get('FAC_COMPLIANCE_STATUS') or '').strip() or None,
-            (r.get('FAC_3YR_COMPLIANCE_HISTORY') or '').replace(' ', '_') or None, wh])
+            (r.get('FAC_3YR_COMPLIANCE_HISTORY') or '').replace(' ', '_') or None, wh,
+            iso(r.get('FAC_DATE_LAST_INFORMAL_ACTION')), iso(r.get('FAC_DATE_LAST_PENALTY'))])
         stats['listed'] += 1
         stats['flagged'] += bool(flags)
         stats['high'] += level == 2
@@ -494,9 +506,14 @@ def water(path, cty, by_name):
         if fips:
             served[pid].add(fips)
     viol = defaultdict(dict)
+    health_any = defaultdict(set)      # every system (schools, workplaces too): health-based violation ids, last 5 years
     for r in rows('VIOLATIONS'):
         pid = r.get('PWSID')
         vid = (r.get('VIOLATION_ID') or '').strip()
+        if pid and vid and r.get('IS_HEALTH_BASED_IND') == 'Y' and (iso(r.get('COMPL_PER_BEGIN_DATE') or r.get('NON_COMPL_PER_BEGIN_DATE')) or '') >= CUT5:
+            health_any[pid].add(vid)
+        elif pid:
+            health_any.setdefault(pid, set())
         if pid not in systems or not vid or vid in viol[pid]:
             continue
         viol[pid][vid] = (iso(r.get('COMPL_PER_BEGIN_DATE') or r.get('NON_COMPL_PER_BEGIN_DATE')) or '',
@@ -514,7 +531,7 @@ def water(path, cty, by_name):
             by_county[f].append(row)
             stats['placed'] += 1
     log('Water:', dict(stats))
-    return by_county, dict(stats)
+    return by_county, dict(stats), {k: len(v) for k, v in health_any.items()}
 
 
 # ------------------------------------------------------------------ write ----
@@ -565,9 +582,7 @@ def main(argv):
         log('SDWA download failed (water systems left out this run):', repr(e))
 
     cty, by_name, st_fips = counties(p['gaz'])
-    wt, s_wt = water(p['sdwa'], cty, by_name) if 'sdwa' in p else ({}, {'error': 'not downloaded'})
-    i_id, i_h = WATER_COLS.index('pwsid'), WATER_COLS.index('health_last5')
-    water_health = {w[i_id]: w[i_h] or 0 for ws in wt.values() for w in ws}
+    wt, s_wt, water_health = water(p['sdwa'], cty, by_name) if 'sdwa' in p else ({}, {'error': 'not downloaded'}, {})
     fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health)
     mn, ctl_c, op_c, s_mn = mines(p['msha_mines'], p['msha_history'], p['msha_viol'], cty, st_fips, by_name)
     tr, par_c, s_tr = tri(p['tri'], cty, by_name, frs_fips, st_fips)

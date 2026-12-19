@@ -389,7 +389,7 @@ def echo_columns():
             'FacDateLastFormalAction', 'FacDateLastPenalty', 'FacComplianceStatus', 'CWAComplianceStatus', 'CWAPermitTypes',
             'CWAFormalActionCount', 'CWAInspectionCount', 'CWADaysLastInspection', 'NPDESIDs', 'TRIIDs',
             # silence detector v2 (2026-12-19): responses short of formal action, programs, 3-year history
-            'FacInformalCount', 'AIRFlag', 'NPDESFlag', 'SDWISFlag', 'RCRAFlag', 'Fac3yrComplianceHistory'}
+            'FacInformalCount', 'FacDateLastInformalAction', 'AIRFlag', 'NPDESFlag', 'SDWISFlag', 'RCRAFlag', 'Fac3yrComplianceHistory'}
     try:
         url, body = fetch(ECHO + '.metadata', {'output': 'JSON'})
         archive('echo', 'metadata.json', url, body)
@@ -427,19 +427,31 @@ def silence_flags(f):
     formal = _int(f.get('FacFormalActionCount')) or 0
     informal = _int(f.get('FacInformalCount')) or 0
     pen = _num(f.get('FacTotalPenalties')) or 0
+    # a response counts only if it falls in the same 3 years as the quarters (EPA's counts cover 5 years)
+    win = str(int(TODAY[:4]) - 3) + TODAY[4:]
+    def _in_win(k):
+        v = (f.get(k) or '').strip()
+        try:
+            d = dt.datetime.strptime(v[:10], "%m/%d/%Y").date().isoformat()
+        except ValueError:
+            return False
+        return win <= d <= TODAY
+    formal_w = formal and _in_win('FacDateLastFormalAction')
+    pen_w = pen and _in_win('FacDateLastPenalty')
+    informal_w = informal and _in_win('FacDateLastInformalAction')
     days = _int(f.get('FacDaysLastInspection'))
     last_insp = f.get('FacDateLastInspection')
     progs = _programs(f)
     if snc and formal == 0:
         flags.append({'code': 'serious_no_enforcement', 'label': 'Serious noncompliance, no formal enforcement',
                       'evidence': f'EPA flags significant noncompliance; formal enforcement actions in 5 years: 0'})
-    if qnc >= 4 and pen == 0 and formal == 0:
-        if informal == 0:
+    if qnc >= 4 and not formal_w and not pen_w:
+        if not informal_w:
             flags.append({'code': 'violations_no_penalty', 'label': 'Repeated violations, no enforcement on record',
-                          'evidence': f'Out of compliance {qnc} of the last 12 quarters; no warning letter, formal action or penalty on record'})
+                          'evidence': f'Out of compliance {qnc} of the last 12 quarters; no warning letter, formal action or penalty on record in those 3 years'})
         else:
             flags.append({'code': 'warnings_only', 'label': 'Repeated violations, warning letters only',
-                          'evidence': f'Out of compliance {qnc} of the last 12 quarters; response on record: {informal} warning letter(s) (informal actions), no formal action or penalty'})
+                          'evidence': f'Out of compliance {qnc} of the last 12 quarters; the response on record is warning letters (latest {f.get("FacDateLastInformalAction")}), with no formal action or penalty in those 3 years'})
     inspectable = progs is None or bool(progs & set('AWH'))
     if inspectable and qnc >= 4:
         if days is not None and days > 5 * 365:

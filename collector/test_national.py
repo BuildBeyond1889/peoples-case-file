@@ -19,7 +19,8 @@ class Flags(unittest.TestCase):
 
     def test_not_inspected_only_with_problems(self):
         self.assertEqual(N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '0'})[0], [])
-        f, lvl = N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '5', 'FAC_TOTAL_PENALTIES': '100', 'NPDES_FLAG': 'Y'})
+        f, lvl = N.silence_flags({'FAC_DATE_LAST_INSPECTION': '01/15/2015', 'FAC_QTRS_WITH_NC': '5', 'FAC_TOTAL_PENALTIES': '100',
+                                  'FAC_DATE_LAST_PENALTY': '05/01/2025', 'NPDES_FLAG': 'Y'}, today='2026-12-19')
         self.assertEqual(f, ['not_inspected'])
         self.assertEqual(lvl, 2)
 
@@ -31,10 +32,11 @@ class Flags(unittest.TestCase):
     # Real record, EPA ECHO exporter 2026-12: Sherman Village (NY) chlorination, FRS 110013092697.
     SHERMAN = {'FAC_QTRS_WITH_NC': '9', 'FAC_FORMAL_ACTION_COUNT': '0', 'FAC_INFORMAL_COUNT': '7', 'FAC_TOTAL_PENALTIES': '0',
                'FAC_INSPECTION_COUNT': '0', 'FAC_COMPLIANCE_STATUS': 'No Violation Identified', 'FAC_SNC_FLG': 'N',
-               'FAC_3YR_COMPLIANCE_HISTORY': 'VVVVVVVVV__U', 'SDWIS_FLAG': 'Y', 'SDWA_IDS': 'NY0600373'}
+               'FAC_3YR_COMPLIANCE_HISTORY': 'VVVVVVVVV__U', 'SDWIS_FLAG': 'Y', 'SDWA_IDS': 'NY0600373',
+               'FAC_DATE_LAST_INFORMAL_ACTION': '02/11/2026', 'FAC_DATE_LAST_FORMAL_ACTION': '01/27/2017'}
 
     def test_sherman_village_is_not_high_priority(self):
-        f, lvl = N.silence_flags(self.SHERMAN, water_health=0)
+        f, lvl = N.silence_flags(self.SHERMAN, water_health=0, today='2026-12-19')
         self.assertEqual(f, ['warnings_only'])       # state sent 7 warning letters: a response, not silence
         self.assertEqual(lvl, 1)                       # resolved now, and no health-based violations
 
@@ -42,11 +44,25 @@ class Flags(unittest.TestCase):
         self.assertNotIn('no_inspection_record', N.silence_flags(self.SHERMAN)[0])
 
     def test_no_response_at_all_still_high_while_open(self):
-        r = {'FAC_QTRS_WITH_NC': '10', 'FAC_TOTAL_PENALTIES': '0', 'FAC_DAYS_LAST_INSPECTION': '30', 'NPDES_FLAG': 'Y',
+        r = {'FAC_QTRS_WITH_NC': '10', 'FAC_TOTAL_PENALTIES': '0', 'FAC_DATE_LAST_INSPECTION': '11/01/2026', 'NPDES_FLAG': 'Y',
              'FAC_COMPLIANCE_STATUS': 'Violation Identified'}
-        self.assertEqual(N.silence_flags(r), (['violations_no_penalty'], 2))
+        self.assertEqual(N.silence_flags(r, today='2026-12-19'), (['violations_no_penalty'], 2))
         self.assertEqual(N.silence_flags({**r, 'FAC_COMPLIANCE_STATUS': 'No Violation Identified'})[1], 1)
-        self.assertEqual(N.silence_flags({**r, 'FAC_FORMAL_ACTION_COUNT': '1'})[0], [])   # formal action is a response
+        acted = {**r, 'FAC_FORMAL_ACTION_COUNT': '1', 'FAC_DATE_LAST_FORMAL_ACTION': '03/01/2025'}
+        self.assertEqual(N.silence_flags(acted, today='2026-12-19')[0], [])   # formal action in the window is a response
+
+    def test_response_must_fall_in_the_same_three_years(self):
+        old = {'FAC_QTRS_WITH_NC': '10', 'NPDES_FLAG': 'Y', 'FAC_DAYS_LAST_INSPECTION': '30', 'FAC_DATE_LAST_INSPECTION': '11/01/2026',
+               'FAC_INFORMAL_COUNT': '2', 'FAC_DATE_LAST_INFORMAL_ACTION': '06/01/2022'}
+        self.assertEqual(N.silence_flags(old, today='2026-12-19')[0], ['violations_no_penalty'])
+        self.assertEqual(N.silence_flags({**old, 'FAC_DATE_LAST_INFORMAL_ACTION': '06/01/2025'}, today='2026-12-19')[0], ['warnings_only'])
+
+    def test_impossible_dates_are_unknown(self):
+        self.assertIsNone(N.iso('03/04/1016'))
+        self.assertIsNone(N.iso('01/01/2999'))
+        r = {'FAC_QTRS_WITH_NC': '6', 'NPDES_FLAG': 'Y', 'FAC_DATE_LAST_INSPECTION': '03/04/1016', 'FAC_DAYS_LAST_INSPECTION': '369104'}
+        f = N.silence_flags(r, today='2026-12-19')[0]
+        self.assertNotIn('not_inspected', f); self.assertNotIn('no_inspection_record', f)
 
     def test_drinking_water_paperwork_only_is_lower_priority(self):
         r = {'FAC_QTRS_WITH_NC': '10', 'FAC_COMPLIANCE_STATUS': 'Violation Identified', 'SDWIS_FLAG': 'Y'}

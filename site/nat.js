@@ -35,8 +35,8 @@
   function flagEvidence(code, x) {
     return {
       serious_no_enforcement: 'EPA flags significant noncompliance; formal enforcement actions in 5 years: 0',
-      violations_no_penalty: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; no warning letter, formal action or penalty on record`,
-      warnings_only: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; response on record: ${n(x.informal_5y)} warning letter${x.informal_5y === 1 ? '' : 's'} (informal actions), no formal action or penalty`,
+      violations_no_penalty: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; no warning letter, formal action or penalty on record in those 3 years`,
+      warnings_only: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; the response on record is warning letters (informal actions${x.last_informal ? ', latest ' + x.last_informal : ''}), with no formal action or penalty in those 3 years`,
       not_inspected: `Last inspection on record: ${x.last_inspection || 'unknown'}; out of compliance ${x.qtrs_nc} of 12 quarters`,
       no_inspection_record: `No inspection date in EPA data, while out of compliance ${x.qtrs_nc} of 12 quarters`,
     }[code] || '';
@@ -102,7 +102,7 @@
       <div class="stats"><div class="stat"><span class="k">Released ${e(x.year)}</span><span class="v">${lbs(x.lbs)}</span><span class="s">${n(x.chemicals)} chemicals</span></div>
         <div class="stat"><span class="k">To air</span><span class="v">${lbs(x.air)}</span></div><div class="stat"><span class="k">To water</span><span class="v">${lbs(x.water)}</span></div>
         <div class="stat"><span class="k">Carcinogens</span><span class="v ${x.carcinogen_lbs ? 'warm' : ''}">${lbs(x.carcinogen_lbs)}</span><span class="s">${x.pfas ? 'reports PFAS' : ''}</span></div></div>
-      <p class="note">Self-reported by the facility to EPA. Releases are legal unless they break a permit: these are amounts, not violations.</p>
+      <p class="note">Self-reported by the facility to EPA. The total counts releases on site and amounts sent elsewhere for disposal. Releases are legal unless they break a permit: these are amounts, not violations.</p>
       <div class="btns">${x.frs ? `<a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>` : ''}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
       ${estNote(x)}${T.recordActions('tri', x.tri, x.name)}${srcLine(['tri'])}`);
   }
@@ -194,14 +194,14 @@
 
   // ------------------------------------------------------------ county page ----
   function summary(c, d) {
-    const k = d.counts, s = [];
+    const k = d.counts, s = [], pl = (x, one, many) => n(x) + ' ' + (x === 1 ? one : many);
     const closed = k.epa_listed - k.epa_active;
-    s.push(`${place(c)} has ${n(k.epa_active)} active EPA-regulated sites on record${closed ? `, plus ${n(closed)} closed sites with an enforcement history` : ''}.`);
-    if (k.epa_high) s.push(`${n(k.epa_high)} of them have high-priority silence flags: serious problems on record, with little or no response from regulators.`);
-    else if (k.epa_flagged) s.push(`${n(k.epa_flagged)} of them have silence flags: problems on record with little response.`);
+    s.push(`${place(c)} has ${n(k.epa_active)} active EPA-regulated sites on record${closed ? `, plus ${pl(closed, 'closed site', 'closed sites')} with an enforcement history` : ''}.`);
+    if (k.epa_high) s.push(`${n(k.epa_high)} of them have high-priority silence flags: violations still open with no enforcement response on record, or no inspection in over 5 years.`);
+    if (k.epa_flagged > k.epa_high) s.push(`${n(k.epa_flagged - k.epa_high)} ${k.epa_high ? 'more have' : 'have'} lower-priority flags, such as repeated violations answered only with warning letters.`);
     if (k.mines) s.push(`MSHA lists ${n(k.mines)} mines here (${n(k.mines_active)} active), with ${n(k.mine_citations)} safety citations over the years.`);
-    if (k.tri) s.push(`${n(k.tri)} facilities reported releasing ${lbs(k.tri_lbs)} of toxic chemicals in ${e(meta.sources.tri.year)}.`);
-    if (k.water_systems) s.push(`${n(k.water_systems)} community water systems serve the county${k.water_health_last5 ? `, with ${n(k.water_health_last5)} health-based violations in the last 5 years` : ', with no health-based violations in the last 5 years'}.`);
+    if (k.tri) s.push(`${n(k.tri)} facilities reported ${lbs(k.tri_lbs)} of toxic chemical releases in ${e(meta.sources.tri.year)} (on site, and sent elsewhere for disposal).`);
+    if (k.water_systems) s.push(`${n(k.water_systems)} community water systems serve the county${k.water_health_last5 ? `, with ${pl(k.water_health_last5, 'health-based violation', 'health-based violations')} in the last 5 years` : ', with no health-based violations on record in the last 5 years'}.`);
     return s.join(' ');
   }
   const LIMIT = 150;
@@ -221,7 +221,7 @@
     const facRow = (x) => `<li data-t="${e((x.name + ' ' + (x.city || '')).toLowerCase())}"><button type="button" data-nf="${e(x.frs)}"><span>${e(x.name)} <span class="muted-s">${e(x.city || '')}${x.active ? '' : ' · inactive'}</span></span><span class="count ${x.level === 2 ? 'hot' : ''}">${x.level ? (x.level === 2 ? 'high' : 'flag') : x.penalties_5y ? usd(x.penalties_5y) : x.qtrs_nc ? n(x.qtrs_nc) + ' qtrs' : ''}</span></button></li>`;
     const mineRow = (x) => `<li data-t="${e((x.name + ' ' + (x.operator || '')).toLowerCase())}"><button type="button" data-nm="${e(x.id)}"><span>${e(x.name)} <span class="muted-s">${e(x.operator || '')}${x.operator_person ? ' (individual, as named in MSHA records)' : ''} · ${e(x.status || '')}</span></span><span class="count">${n(x.citations)} citations</span></button></li>`;
     const triRow = (x) => `<li data-t="${e((x.name + ' ' + (x.parent || '')).toLowerCase())}"><button type="button" data-nt="${e(x.tri)}"><span>${e(x.name)} <span class="muted-s">${x.parent ? 'parent: ' + e(x.parent) : ''}</span></span><span class="count">${lbs(x.lbs)}</span></button></li>`;
-    const waterRow = (x) => `<li data-t="${e(x.name.toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${x.population ? n(x.population) + ' people · ' : ''}${e(x.source || '')} · ${e(x.pwsid)}</span></span><span class="count ${x.health_last5 ? 'hot' : ''}">${n(x.health_last5)} health-based (5 yrs) · ${n(x.violations)} total</span></li>`;
+    const waterRow = (x) => `<li data-t="${e(x.name.toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${x.population ? n(x.population) + ' people · ' : ''}${e(x.source || '')} · ${e(x.pwsid)}</span></span><span class="count ${x.health_last5 ? 'hot' : ''}">${n(x.health_last5)} health-based (5 yrs) · ${n(x.violations)} violations, all years</span></li>`;
     el.innerHTML = `<div class="fp-wrap prose wide">
       <div class="fp-crumb"><a href="#">Home</a> / <a href="#map">Map</a> / <span>${e(place(c))}</span></div>
       <header><p class="eyebrow">COUNTY · FIPS ${e(f)} · FEDERAL RECORDS</p><h1 class="serif">${e(place(c))}</h1>
