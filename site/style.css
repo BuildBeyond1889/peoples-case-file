@@ -289,3 +289,10 @@ body.on-county #navMap,body.on-county #navHome{background:none;color:var(--muted
 .rowlink{display:flex;justify-content:space-between;gap:10px;min-height:44px;align-items:center;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
 .natsep{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
 .stat .v.sm{font-size:15px}
+
+/* EPA 3-year quarter strip */
+.qstrip-w{margin:.6rem 0 .2rem}
+.qstrip{display:grid;grid-template-columns:repeat(12,1fr);gap:3px}
+.qstrip .q{height:14px;border-radius:2px;background:#2b3440}
+.qstrip .q-ok{background:#3c5a4a}.qstrip .q-v{background:#c9875f}.qstrip .q-s{background:#EE7D67}.qstrip .q-u{background:#4A525E;opacity:.6}
+.qlegend{display:flex;justify-content:space-between;font-size:.72rem;opacity:.7;margin-top:2px}

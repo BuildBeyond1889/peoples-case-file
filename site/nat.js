@@ -5,6 +5,7 @@
   'use strict';
   const NAT = (window.NAT = {});
   let T = null, meta = null, idx = [], byFips = {}, searchRows = null;
+  let initDone; const initReady = new Promise((r) => (initDone = r));   // a direct #county/ link can route before init
   const cache = new Map();                 // fips -> Promise<county>
   const PILOT = { '21095': 'harlan', '26049': 'flint' };   // richer pilot layers already on the map
   const MSHA_LOOKUP = 'https://www.msha.gov/mine-data-retrieval-system';
@@ -14,8 +15,8 @@
   const lbs = (x) => (x >= 1e6 ? (x / 1e6).toFixed(1).replace(/\.0$/, '') + ' million' : n(x)) + ' lbs';
   const title = (s) => String(s || '').toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Llc|Lp|Llp|Inc|Co|Corp)\b/g, (m) => m.toUpperCase());
 
-  NAT.load = () => NAT._loaded || (NAT._loaded = Promise.all([T.getJSON('nat/meta.json'), T.getJSON('nat/counties.json')])
-    .then(([m, c]) => { meta = m; idx = c.rows.map((r) => obj(c.cols, r)); for (const x of idx) byFips[x.fips] = x; return true; })
+  NAT.load = () => NAT._loaded || (NAT._loaded = initReady.then(() => Promise.all([T.getJSON('nat/meta.json'), T.getJSON('nat/counties.json')])
+    .then(([m, c]) => { meta = m; idx = c.rows.map((r) => obj(c.cols, r)); for (const x of idx) byFips[x.fips] = x; return true; }))
     .catch(() => false));
 
   function county(f) {
@@ -34,10 +35,28 @@
   function flagEvidence(code, x) {
     return {
       serious_no_enforcement: 'EPA flags significant noncompliance; formal enforcement actions in 5 years: 0',
-      violations_no_penalty: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; penalties on record: $0`,
+      violations_no_penalty: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; no warning letter, formal action or penalty on record`,
+      warnings_only: `Out of compliance ${x.qtrs_nc} of the last 12 quarters; response on record: ${n(x.informal_5y)} warning letter${x.informal_5y === 1 ? '' : 's'} (informal actions), no formal action or penalty`,
       not_inspected: `Last inspection on record: ${x.last_inspection || 'unknown'}; out of compliance ${x.qtrs_nc} of 12 quarters`,
       no_inspection_record: `No inspection date in EPA data, while out of compliance ${x.qtrs_nc} of 12 quarters`,
     }[code] || '';
+  }
+  // EPA's 3-year history: one letter per quarter, oldest first; the last is the quarter in progress.
+  const Q_WORD = { V: 'violation', S: 'serious violation', U: 'not yet determined', _: 'no violation' };
+  function quarterStrip(x) {
+    const h = x.history || '';
+    if (h.length < 2) return '';
+    const cells = h.split('').map((c, i) => `<span class="q q-${c === '_' ? 'ok' : c.toLowerCase()}" title="${i === h.length - 1 ? 'Quarter in progress' : (h.length - 1 - i) + ' quarter(s) ago'}: ${Q_WORD[c] || 'no data'}"></span>`).join('');
+    return `<div class="qstrip-w"><div class="qstrip">${cells}</div><div class="qlegend"><span>3 years ago</span><span>now</span></div></div>`;
+  }
+  function complianceNote(x) {
+    const now = x.status ? `<b>EPA's status now: ${e(x.status)}.</b> ` : '';
+    const wh = x.water_health_5y;
+    const water = x.programs && x.programs.includes('D') && wh != null
+      ? (wh ? ` Of this site's drinking-water violations in the last 5 years, ${n(wh)} were health-based (a contaminant over its limit or a treatment failure).`
+            : ' Its drinking-water violations in the last 5 years were all monitoring or reporting violations (a missed or late test, sample or report), none health-based.')
+      : '';
+    return `<p class="note">${now}A quarter counts as “out of compliance” if any EPA program here had a violation open during it, including paperwork violations. The count covers the past 3 years, so it can be high while today's status is clean.${water}</p>`;
   }
   const flagList = (x) => (x.flags || []).map((c) => ({ label: meta.flags[c] || c, evidence: flagEvidence(c, x) }));
   const programs = (s) => (s || '').split('').map((c) => meta.programs[c]).filter(Boolean).join(', ') || 'none listed';
@@ -53,9 +72,10 @@
     T.show(`<p class="eyebrow">EPA-REGULATED SITE · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
       <p class="muted-s">${e(x.city || '')}${x.city ? ' · ' : ''}${x.active ? 'Active' : 'Inactive (enforcement history on record)'}${x.major ? ' · major facility' : ''}</p>
       <div class="stats"><div class="stat"><span class="k">Out of compliance</span><span class="v ${x.qtrs_nc >= 4 ? 'warm' : ''}">${n(x.qtrs_nc)}</span><span class="s">of the last 12 quarters</span></div>
-        <div class="stat"><span class="k">Formal actions</span><span class="v">${n(x.formal_5y)}</span><span class="s">last 5 years</span></div>
+        <div class="stat"><span class="k">Responses</span><span class="v">${n((x.informal_5y || 0) + (x.formal_5y || 0))}</span><span class="s">${n(x.informal_5y || 0)} warning, ${n(x.formal_5y)} formal · 5 yrs</span></div>
         <div class="stat"><span class="k">Penalties</span><span class="v">${usd(x.penalties_5y)}</span><span class="s">last 5 years</span></div>
-        <div class="stat"><span class="k">Last inspection</span><span class="v sm">${e(x.last_inspection || 'none')}</span><span class="s">any EPA program</span></div></div>
+        <div class="stat"><span class="k">Last inspection</span><span class="v sm">${e(x.last_inspection || (x.programs === 'D' ? 'not in EPA data' : 'none'))}</span><span class="s">${!x.last_inspection && x.programs === 'D' ? 'state drinking-water visits aren’t reliably in EPA data' : 'any EPA program'}</span></div></div>
+      ${quarterStrip(x)}${x.qtrs_nc || x.status ? complianceNote(x) : ''}
       ${x.penalties_5y ? '<p class="note">Penalties are EPA’s 5-year total for this site. One enforcement action can cover several sites, so don’t add sites together.</p>' : ''}
       ${fl.length ? T.flagsHtml(fl, '', x.level === 2 ? 'high' : 'medium') : ''}
       <p class="muted-s">EPA programs: ${e(programs(x.programs))}${x.naics ? ' · industry code (NAICS) ' + e(x.naics) : ''}</p>
@@ -166,7 +186,7 @@
   const $l = () => document.getElementById('layerList');
 
   NAT.init = async (t) => {
-    T = t;
+    T = t; initDone();
     if (!(await NAT.load())) return;
     addLayers();
   };
@@ -192,6 +212,7 @@
       ${rows.length > LIMIT ? `<p class="muted-s" id="${id}-more">Showing ${LIMIT} of ${n(rows.length)}. <button type="button" class="linkbtn" data-more="${id}">Show all</button></p>` : ''}`;
   }
   NAT.renderCounty = async (f, el) => {
+    await initReady;
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading county…</p></div>';
     if (!(await NAT.load()) || !byFips[f]) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">County not found</h1><p>No national data for that county yet.</p><p><a href="#">Home</a></p></div>'; return; }
     const c = byFips[f]; let d;

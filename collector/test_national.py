@@ -19,7 +19,7 @@ class Flags(unittest.TestCase):
 
     def test_not_inspected_only_with_problems(self):
         self.assertEqual(N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '0'})[0], [])
-        f, lvl = N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '5', 'FAC_TOTAL_PENALTIES': '100'})
+        f, lvl = N.silence_flags({'FAC_DAYS_LAST_INSPECTION': '4000', 'FAC_QTRS_WITH_NC': '5', 'FAC_TOTAL_PENALTIES': '100', 'NPDES_FLAG': 'Y'})
         self.assertEqual(f, ['not_inspected'])
         self.assertEqual(lvl, 2)
 
@@ -28,8 +28,33 @@ class Flags(unittest.TestCase):
         self.assertEqual((f, lvl), (['violations_no_penalty'], 1))
         self.assertEqual(N.silence_flags({'FAC_QTRS_WITH_NC': '9', 'FAC_TOTAL_PENALTIES': '0', 'FAC_DAYS_LAST_INSPECTION': '30'})[1], 2)
 
+    # Real record, EPA ECHO exporter 2026-12: Sherman Village (NY) chlorination, FRS 110013092697.
+    SHERMAN = {'FAC_QTRS_WITH_NC': '9', 'FAC_FORMAL_ACTION_COUNT': '0', 'FAC_INFORMAL_COUNT': '7', 'FAC_TOTAL_PENALTIES': '0',
+               'FAC_INSPECTION_COUNT': '0', 'FAC_COMPLIANCE_STATUS': 'No Violation Identified', 'FAC_SNC_FLG': 'N',
+               'FAC_3YR_COMPLIANCE_HISTORY': 'VVVVVVVVV__U', 'SDWIS_FLAG': 'Y', 'SDWA_IDS': 'NY0600373'}
+
+    def test_sherman_village_is_not_high_priority(self):
+        f, lvl = N.silence_flags(self.SHERMAN, water_health=0)
+        self.assertEqual(f, ['warnings_only'])       # state sent 7 warning letters: a response, not silence
+        self.assertEqual(lvl, 1)                       # resolved now, and no health-based violations
+
+    def test_drinking_water_only_gets_no_inspection_flag(self):
+        self.assertNotIn('no_inspection_record', N.silence_flags(self.SHERMAN)[0])
+
+    def test_no_response_at_all_still_high_while_open(self):
+        r = {'FAC_QTRS_WITH_NC': '10', 'FAC_TOTAL_PENALTIES': '0', 'FAC_DAYS_LAST_INSPECTION': '30', 'NPDES_FLAG': 'Y',
+             'FAC_COMPLIANCE_STATUS': 'Violation Identified'}
+        self.assertEqual(N.silence_flags(r), (['violations_no_penalty'], 2))
+        self.assertEqual(N.silence_flags({**r, 'FAC_COMPLIANCE_STATUS': 'No Violation Identified'})[1], 1)
+        self.assertEqual(N.silence_flags({**r, 'FAC_FORMAL_ACTION_COUNT': '1'})[0], [])   # formal action is a response
+
+    def test_drinking_water_paperwork_only_is_lower_priority(self):
+        r = {'FAC_QTRS_WITH_NC': '10', 'FAC_COMPLIANCE_STATUS': 'Violation Identified', 'SDWIS_FLAG': 'Y'}
+        self.assertEqual(N.silence_flags(r, water_health=0)[1], 1)
+        self.assertEqual(N.silence_flags(r, water_health=2)[1], 2)
+
     def test_flag_codes_have_labels(self):
-        for codes in (['serious_no_enforcement'], ['violations_no_penalty'], ['not_inspected'], ['no_inspection_record']):
+        for codes in (['serious_no_enforcement'], ['violations_no_penalty'], ['warnings_only'], ['not_inspected'], ['no_inspection_record']):
             for c in codes:
                 self.assertIn(c, N.FLAG_LABELS)
 

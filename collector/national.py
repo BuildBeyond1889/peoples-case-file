@@ -43,7 +43,8 @@ WITHHELD_RAW = {'sdwa'}
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',
-    'violations_no_penalty': 'Repeated violations, no penalties',
+    'violations_no_penalty': 'Repeated violations, no enforcement on record',
+    'warnings_only': 'Repeated violations, warning letters only',
     'not_inspected': 'Problems on record, not inspected in over 5 years',
     'no_inspection_record': 'Problems on record, no inspection on record',
 }
@@ -51,7 +52,8 @@ PROGRAMS = (('AIR_FLAG', 'A'), ('NPDES_FLAG', 'W'), ('SDWIS_FLAG', 'D'), ('RCRA_
 PROGRAM_LABELS = {'A': 'Air', 'W': 'Water discharge', 'D': 'Drinking water', 'H': 'Hazardous waste', 'T': 'Toxic releases', 'G': 'Greenhouse gas'}
 
 FAC_COLS = ['frs', 'name', 'lon', 'lat', 'city', 'active', 'major', 'programs', 'qtrs_nc', 'formal_5y', 'penalties_5y',
-            'last_inspection', 'last_formal', 'snc', 'flags', 'level', 'naics', 'loc_ok', 'county_from']
+            'last_inspection', 'last_formal', 'snc', 'flags', 'level', 'naics', 'loc_ok', 'county_from',
+            'informal_5y', 'status', 'history', 'water_health_5y']
 MINE_COLS = ['id', 'name', 'lon', 'lat', 'kind', 'type', 'status', 'status_date', 'operator', 'operator_id', 'controller',
              'controller_id', 'controller_person', 'operators_ever', 'citations', 'sig_sub', 'last5', 'proposed', 'paid',
              'first_citation', 'last_citation', 'loc_ok', 'county_from', 'operator_person']
@@ -261,21 +263,34 @@ def loc_ok(cty, xy):
 
 
 # ------------------------------------------------------------------ EPA sites ----
-def silence_flags(r):
-    """Same rules as collect.silence_flags + refine_inspection_flags (pilot), from the national exporter's columns.
-    Each flag is a question worth asking, with its evidence, never an accusation."""
+INSPECTED = set('AWH')     # air, water permits, hazardous waste (RCRA): programs whose inspections EPA's facility data carries
+
+
+def silence_flags(r, water_health=None):
+    """Silence detector (v2, 2026-12-19). A flag is a question worth asking, with its evidence, never an accusation.
+    'Silence' means problems on record with NO response on record, so:
+      - warnings (informal actions) and formal actions count as a response;
+      - inspection flags only for programs whose inspections EPA's facility data carries (not drinking water:
+        state sanitary surveys are reported unevenly, so a missing date there is a data gap, not evidence);
+      - high priority needs a problem that is still open (EPA's current status is not 'No Violation Identified'),
+        and, for drinking-water-only sites, at least one health-based violation (not only missed tests or reports)."""
     flags = []
     qnc = inum(r.get('FAC_QTRS_WITH_NC')) or 0
     snc = r.get('FAC_SNC_FLG') == 'Y'
-    formal = inum(r.get('FAC_FORMAL_ACTION_COUNT'))
+    formal = inum(r.get('FAC_FORMAL_ACTION_COUNT')) or 0
+    informal = inum(r.get('FAC_INFORMAL_COUNT')) or 0
     pen = num(r.get('FAC_TOTAL_PENALTIES')) or 0
     days = inum(r.get('FAC_DAYS_LAST_INSPECTION'))
     last = r.get('FAC_DATE_LAST_INSPECTION')
+    progs = {c for k, c in PROGRAMS if r.get(k) == 'Y'}
+    current = (r.get('FAC_COMPLIANCE_STATUS') or '').strip()
+    resolved = current.startswith('No Violation')
+    paperwork_only = progs == {'D'} and water_health == 0
     if snc and formal == 0:
         flags.append('serious_no_enforcement')
-    if qnc >= 4 and pen == 0:
-        flags.append('violations_no_penalty')
-    if qnc >= 4:                                         # not being inspected is only a silence if there was something to look at
+    if qnc >= 4 and pen == 0 and formal == 0:
+        flags.append('violations_no_penalty' if informal == 0 else 'warnings_only')
+    if qnc >= 4 and progs & INSPECTED:
         if days is not None and days > 5 * 365:
             flags.append('not_inspected')
         elif days is None and not last:
@@ -283,12 +298,14 @@ def silence_flags(r):
     level = 0
     if flags:
         level = 1
-        if 'serious_no_enforcement' in flags or ('violations_no_penalty' in flags and qnc >= 8) or ('not_inspected' in flags and qnc >= 4):
+        if not resolved and not paperwork_only and (
+                'serious_no_enforcement' in flags or ('violations_no_penalty' in flags and qnc >= 8) or 'not_inspected' in flags):
             level = 2
     return flags, level
 
 
-def epa_sites(path, cty, by_name, st_fips):
+def epa_sites(path, cty, by_name, st_fips, water_health=None):
+    water_health = water_health or {}
     by_county, frs_fips, stats = defaultdict(list), {}, Counter()
     for r in zip_rows(path, lambda n: n.upper().endswith('.CSV')):
         stats['rows'] += 1
@@ -309,7 +326,11 @@ def epa_sites(path, cty, by_name, st_fips):
             stats['inactive_no_enforcement'] += 1
             by_county[f].append(None)                    # counted, not listed
             continue
-        flags, level = silence_flags(r) if active else ([], 0)
+        wh = None
+        ids = (r.get('SDWA_IDS') or '').split()
+        if ids and any(i in water_health for i in ids):
+            wh = sum(water_health.get(i, 0) for i in ids)
+        flags, level = silence_flags(r, wh) if active else ([], 0)
         naics = (r.get('FAC_NAICS_CODES') or '').split()
         by_county[f].append([
             frs, clean(r.get('FAC_NAME'), 'EPA-regulated site (name on record withheld: it held contact details)'), xy[0] if xy else None, xy[1] if xy else None, clean((r.get('FAC_CITY') or '').title()),
@@ -317,7 +338,9 @@ def epa_sites(path, cty, by_name, st_fips):
             ''.join(c for k, c in PROGRAMS if r.get(k) == 'Y'),
             inum(r.get('FAC_QTRS_WITH_NC')) or 0, formal, round(pen), iso(r.get('FAC_DATE_LAST_INSPECTION')),
             iso(r.get('FAC_DATE_LAST_FORMAL_ACTION')), 1 if r.get('FAC_SNC_FLG') == 'Y' else 0, flags, level,
-            naics[0] if naics else None, loc_ok(cty.get(f), xy), how[0]])
+            naics[0] if naics else None, loc_ok(cty.get(f), xy), how[0],
+            inum(r.get('FAC_INFORMAL_COUNT')) or 0, (r.get('FAC_COMPLIANCE_STATUS') or '').strip() or None,
+            (r.get('FAC_3YR_COMPLIANCE_HISTORY') or '').replace(' ', '_') or None, wh])
         stats['listed'] += 1
         stats['flagged'] += bool(flags)
         stats['high'] += level == 2
@@ -542,10 +565,12 @@ def main(argv):
         log('SDWA download failed (water systems left out this run):', repr(e))
 
     cty, by_name, st_fips = counties(p['gaz'])
-    fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips)
+    wt, s_wt = water(p['sdwa'], cty, by_name) if 'sdwa' in p else ({}, {'error': 'not downloaded'})
+    i_id, i_h = WATER_COLS.index('pwsid'), WATER_COLS.index('health_last5')
+    water_health = {w[i_id]: w[i_h] or 0 for ws in wt.values() for w in ws}
+    fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health)
     mn, ctl_c, op_c, s_mn = mines(p['msha_mines'], p['msha_history'], p['msha_viol'], cty, st_fips, by_name)
     tr, par_c, s_tr = tri(p['tri'], cty, by_name, frs_fips, st_fips)
-    wt, s_wt = water(p['sdwa'], cty, by_name) if 'sdwa' in p else ({}, {'error': 'not downloaded'})
 
     rows, total = [], 0
     sup_items, sup_counts = privacy.load_suppressions(), {}
@@ -582,7 +607,7 @@ def main(argv):
         'bytes': {'county_files': total, 'search': s_size, 'index': i_size},
         'rules': {
             'epa_listed': 'Active sites, plus inactive sites with any enforcement, penalty or informal action on record. Inactive sites with nothing on record are counted, not listed.',
-            'flags': 'Same rules as the pilot counties; flags are questions worth asking, with evidence, never accusations. Inspection flags only where there were problems to inspect (out of compliance 4+ of the last 12 quarters).',
+            'flags': 'Flags are questions worth asking, with evidence, never accusations. Silence means problems on record with no response on record: warning letters and formal actions count as a response. Inspection flags only where there were problems to inspect (out of compliance 4+ of the last 12 quarters), and only for air, water-permit and hazardous-waste programs (EPA data does not reliably carry drinking-water site visits). High priority only while EPA still lists a violation, and for drinking-water-only sites only with a health-based violation.',
             'mines': 'Every mine MSHA lists. Citations: operator citations only, vacated citations excluded. Operators and controllers who are individuals (MSHA type PERSON, or a name with no company word) are shown only as named in MSHA records, labelled as individuals, and are not searchable.',
             'tri': 'Self-reported by the facility to EPA for the latest year available. Releases are legal unless they break a permit: amounts, not violations.',
             'water': 'Active community water systems, placed in each county they serve (EPA SDWIS). Violations by distinct violation ID.',

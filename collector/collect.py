@@ -387,7 +387,9 @@ def echo_columns():
             # silence-detector inputs
             'FacSNCFlg', 'FacFormalActionCount', 'FacInspectionCount', 'FacDaysLastInspection', 'FacDateLastInspection',
             'FacDateLastFormalAction', 'FacDateLastPenalty', 'FacComplianceStatus', 'CWAComplianceStatus', 'CWAPermitTypes',
-            'CWAFormalActionCount', 'CWAInspectionCount', 'CWADaysLastInspection', 'NPDESIDs', 'TRIIDs'}
+            'CWAFormalActionCount', 'CWAInspectionCount', 'CWADaysLastInspection', 'NPDESIDs', 'TRIIDs',
+            # silence detector v2 (2026-12-19): responses short of formal action, programs, 3-year history
+            'FacInformalCount', 'AIRFlag', 'NPDESFlag', 'SDWISFlag', 'RCRAFlag', 'Fac3yrComplianceHistory'}
     try:
         url, body = fetch(ECHO + '.metadata', {'output': 'JSON'})
         archive('echo', 'metadata.json', url, body)
@@ -405,28 +407,47 @@ def echo_columns():
     return _ECHO_COLS
 
 
+def _programs(f):
+    """Program letters as in national.py (A air, W water permits, D drinking water, H hazardous waste); None if ECHO
+    didn't return the program columns."""
+    keys = (('AIRFlag', 'A'), ('NPDESFlag', 'W'), ('SDWISFlag', 'D'), ('RCRAFlag', 'H'))
+    if not any(k in f for k, _ in keys):
+        return None
+    return {c for k, c in keys if (f.get(k) or '').upper() == 'Y'}
+
+
 def silence_flags(f):
-    """Silence detector: patterns where the records show problems but little or no response.
+    """Silence detector v2 (2026-12-19), same rules as national.silence_flags. Patterns where the records show
+    problems but NO response on record. Warning letters and formal actions count as a response. Inspection flags
+    only for programs whose inspections EPA's facility data carries (not drinking-water-only sites).
     Each flag is a QUESTION worth asking, with its evidence, never an accusation."""
     flags = []
     qnc = _int(f.get('FacQtrsWithNC')) or 0
     snc = (f.get('FacSNCFlg') or '').upper() == 'Y'
-    formal = _int(f.get('FacFormalActionCount'))
+    formal = _int(f.get('FacFormalActionCount')) or 0
+    informal = _int(f.get('FacInformalCount')) or 0
     pen = _num(f.get('FacTotalPenalties')) or 0
     days = _int(f.get('FacDaysLastInspection'))
     last_insp = f.get('FacDateLastInspection')
+    progs = _programs(f)
     if snc and formal == 0:
         flags.append({'code': 'serious_no_enforcement', 'label': 'Serious noncompliance, no formal enforcement',
                       'evidence': f'EPA flags significant noncompliance; formal enforcement actions in 5 years: 0'})
-    if qnc >= 4 and pen == 0:
-        flags.append({'code': 'violations_no_penalty', 'label': 'Repeated violations, no penalties',
-                      'evidence': f'Out of compliance {qnc} of the last 12 quarters; penalties on record: $0'})
-    if days is not None and days > 5 * 365:
-        flags.append({'code': 'not_inspected', 'label': 'Not inspected in over 5 years',
-                      'evidence': f'Last inspection on record: {last_insp or "unknown"} ({days // 365} years ago)'})
-    elif (days is None and not last_insp) and qnc >= 4:
-        flags.append({'code': 'no_inspection_record', 'label': 'No inspection on record',
-                      'evidence': f'No inspection date in EPA data, while out of compliance {qnc} of 12 quarters'})
+    if qnc >= 4 and pen == 0 and formal == 0:
+        if informal == 0:
+            flags.append({'code': 'violations_no_penalty', 'label': 'Repeated violations, no enforcement on record',
+                          'evidence': f'Out of compliance {qnc} of the last 12 quarters; no warning letter, formal action or penalty on record'})
+        else:
+            flags.append({'code': 'warnings_only', 'label': 'Repeated violations, warning letters only',
+                          'evidence': f'Out of compliance {qnc} of the last 12 quarters; response on record: {informal} warning letter(s) (informal actions), no formal action or penalty'})
+    inspectable = progs is None or bool(progs & set('AWH'))
+    if inspectable and qnc >= 4:
+        if days is not None and days > 5 * 365:
+            flags.append({'code': 'not_inspected', 'label': 'Not inspected in over 5 years',
+                          'evidence': f'Last inspection on record: {last_insp or "unknown"} ({days // 365} years ago)'})
+        elif days is None and not last_insp:
+            flags.append({'code': 'no_inspection_record', 'label': 'No inspection on record',
+                          'evidence': f'No inspection date in EPA data, while out of compliance {qnc} of 12 quarters'})
     for k, v in f.items():
         if re.search(r'Expir|PermitStatus|PermitStat', k) and v and 'expired' in str(v).lower():
             flags.append({'code': 'expired_permit', 'label': 'Permit marked expired',
@@ -473,6 +494,9 @@ def echo_facilities(area_id, bbox):
                 'qtrs_nc_raw': _int(f.get('FacQtrsWithNC')) or 0,
                 'last_inspection': f.get('FacDateLastInspection') or None,
                 'formal_actions_5y': _int(f.get('FacFormalActionCount')),
+                'informal_5y': _int(f.get('FacInformalCount')),
+                'compliance_status': f.get('FacComplianceStatus') or None,
+                'history': (f.get('Fac3yrComplianceHistory') or '').replace(' ', '_') or None,
                 'snc': (f.get('FacSNCFlg') or '').upper() == 'Y',
                 'source': 'EPA ECHO',
                 'source_url': f'https://echo.epa.gov/detailed-facility-report?fid={frs}' if frs else None,
@@ -857,7 +881,7 @@ def npdes_enrich(facilities):
         cut5 = str(int(TODAY[:4]) - 5) + TODAY[4:]
         warns = sum(p['informal']['last5'] for p in plist)
         formal5 = sum(p['formal']['last5'] for p in plist)
-        if warns >= 3 and formal5 == 0:
+        if warns >= 3 and formal5 == 0 and not any(x['code'] == 'warnings_only' for x in fp['flags']):
             fp['flags'].append({'code': 'warnings_only', 'label': 'Warning letters only, no formal action',
                                 'evidence': f'{warns} warning letters / notices of violation in 5 years; formal enforcement actions in 5 years: 0'})
         for pm in plist:
@@ -996,7 +1020,8 @@ def rank_flags(facilities):
             codes = {x['code'] for x in flags}
             eff = fp.get('effluent_qtrs', 0)
             qnc = fp.get('qtrs_nc_raw', 0)
-            if codes & SEVERE or eff >= 2 or (('violations_no_penalty' in codes) and qnc >= 8) or ('not_inspected' in codes and qnc >= 4):
+            resolved = (fp.get('compliance_status') or '').startswith('No Violation')
+            if codes & SEVERE or eff >= 2 or (not resolved and ((('violations_no_penalty' in codes) and qnc >= 8) or ('not_inspected' in codes and qnc >= 4))):
                 level = 2
         fp['flag_level'] = level
         fp['severity'] = {2: 'high', 1: 'medium'}.get(level)

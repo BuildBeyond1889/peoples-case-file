@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 </head>
 <body class="on-home">
 <header class="top">
@@ -123,13 +123,14 @@
     <p>A silence flag marks a place where the records show a problem but little or no response from the regulator. Each one is a question to ask the agency. The records request button drafts that question for you.</p>
     <table class="conf"><thead><tr><th>Flag</th><th>When it appears</th></tr></thead><tbody>
       <tr><td>Serious noncompliance, no formal enforcement</td><td>EPA itself marks the site in significant noncompliance, and there have been no formal enforcement actions in 5 years.</td></tr>
-      <tr><td>Repeated violations, no penalties</td><td>Out of compliance in at least 4 of the last 12 quarters, with $0 in penalties on record.</td></tr>
-      <tr><td>Warning letters only, no formal action</td><td>At least 3 warning letters or notices of violation in 5 years, and no formal enforcement.</td></tr>
-      <tr><td>Problems on record, not inspected in over 5 years</td><td>Only where there was something to look at: a live water permit plus a record of problems, and no inspection in 5 years.</td></tr>
+      <tr><td>Repeated violations, no enforcement on record</td><td>Out of compliance in at least 4 of the last 12 quarters, with no warning letter, no formal action and $0 in penalties on record.</td></tr>
+      <tr><td>Repeated violations, warning letters only</td><td>Out of compliance in at least 4 of the last 12 quarters (or 3+ warning letters on a water permit), answered only with warning letters: no formal enforcement, no penalty.</td></tr>
+      <tr><td>Problems on record, not inspected in over 5 years</td><td>Only where there was something to look at: out of compliance 4+ of the last 12 quarters, and no inspection in 5 years. Only for air, water-permit and hazardous-waste programs: EPA's site data does not reliably carry state drinking-water site visits, so a missing date there is a gap in the data, not evidence.</td></tr>
       <tr><td>Permit expired, still operating</td><td>A water permit marked expired, or “administratively continued” (expired but kept in force while renewal is pending), often with ongoing noncompliance.</td></tr>
       <tr><td>Over its limits</td><td>The facility’s own discharge reports show readings above its permit limits. EPA calculates how far over.</td></tr>
     </tbody></table>
-    <p><b>High priority</b> means a serious gap: serious noncompliance with no enforcement, an expired permit, discharges over limits in 2 or more quarters, 8+ quarters of violations with no penalty, or no inspection despite 4+ quarters out of compliance. Everything else flagged is lower priority.</p>
+    <p><b>High priority</b> means a serious gap: serious noncompliance with no enforcement, an expired permit, discharges over limits in 2 or more quarters, 8+ quarters of violations with no response at all, or no inspection despite 4+ quarters out of compliance. The last two count as high only while EPA still lists a violation, and a drinking-water-only site needs at least one health-based violation (not only a missed test or late report). Everything else flagged is lower priority.</p>
+    <p><b>What “out of compliance” means:</b> a quarter counts if any EPA program at the site had a violation open during it, including paperwork violations such as a missed test or a late report. It covers the past 3 years, so a site can show many quarters out of compliance while EPA's report says “No Violation Identified” today. Each site card shows the quarters one by one, today's status, and what kind of violations they were.</p>
   </article>
 
   <article id="how-water"><h2>Drinking water</h2>
@@ -153,7 +154,7 @@
 
   <article id="how-national"><h2>Every county: the national layer</h2>
     <p>Outside the pilot areas, every US county gets the same federal records, built from each agency's national download once a week: EPA's ECHO list of regulated sites (compliance, enforcement, penalties), MSHA's mines, operators, controllers and safety citations, EPA's Toxics Release Inventory (amounts released and the parent company each facility reports), and EPA's drinking-water records (active community systems and their violations). Records are joined only on official ID numbers, never by name.</p>
-    <p><b>Which EPA sites are listed:</b> every active site, plus closed sites with any enforcement, penalty or warning on record. Closed sites with nothing on record are counted but not listed. Silence flags use the same rules as the pilot areas, and inspection flags appear only where there were problems to inspect (out of compliance in 4 or more of the last 12 quarters).</p>
+    <p><b>Which EPA sites are listed:</b> every active site, plus closed sites with any enforcement, penalty or warning on record. Closed sites with nothing on record are counted but not listed. Silence flags use the same rules as the pilot areas (see Silence flags above), and inspection flags appear only where there were problems to inspect (out of compliance in 4 or more of the last 12 quarters).</p>
     <p><b>Penalties:</b> a site's penalties are EPA's 5-year total for that site. One enforcement action can cover several sites (four permits of one mining company, say), and state actions carry no case number in EPA's data, so county totals count sites with the same amount and the same action date once. That makes county totals an estimate, marked with “~”.</p>
     <p><b>Locations:</b> if a record's map position is far outside its county, it is listed on the county page but not drawn on the map. Records whose county code is out of date (Connecticut replaced its counties with planning regions in 2022) are placed by their location.</p>
     <p><b>Not yet national:</b> the Open EJ Score, state permits and comment alerts, state business registries and state campaign money. Each county page says what it has and what it doesn't. A blank means “not collected”, never “clean”.</p>
@@ -226,7 +227,7 @@
 </main>
 <footer class="foot">Public records only · every fact links to its source · “linked to” never means “did this” · not legal advice · <a href="#how">How this works</a> · <a href="#corrections">Corrections</a> · <a href="#check">Spot check</a></footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="nat.js?v=1"></script>
+<script src="nat.js?v=4"></script>
 <script src="app.js?v=40"></script>
 </body>
 </html>
