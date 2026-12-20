@@ -23,6 +23,18 @@ DROP_LIMIT = 0.10
 WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'))
 
 
+def strings(v):
+    """Every string in a row, nested lists and dicts included (e.g. a site's discharge readings)."""
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from strings(x)
+    elif isinstance(v, (list, tuple)):
+        for x in v:
+            yield from strings(x)
+
+
 def check(nat, prev_meta=None, today=None):
     probs = []
     import datetime as dt
@@ -61,7 +73,7 @@ def check(nat, prev_meta=None, today=None):
                     hits['columns'].append(r[0])
                     break
                 o = dict(zip(cols, row))
-                for v in row:
+                for v in strings(row):
                     if isinstance(v, str):
                         if EMAIL.search(v):
                             hits['email'].append(r[0])

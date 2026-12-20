@@ -165,6 +165,7 @@
   <article id="how-national"><h2>Every county: the national layer</h2>
     <p>Outside the pilot areas, every US county gets the same federal records, built from each agency's national download once a week: EPA's ECHO list of regulated sites (compliance, enforcement, penalties), MSHA's mines, operators, controllers and safety citations, EPA's Toxics Release Inventory (amounts released and the parent company each facility reports), and EPA's drinking-water records (active community systems and their violations). Records are joined only on official ID numbers, never by name.</p>
     <p><b>Which EPA sites are listed:</b> every active site, plus closed sites with any enforcement, penalty or warning on record. Closed sites with nothing on record are counted but not listed. Silence flags use the same rules as the pilot areas (see Silence flags above), and inspection flags appear only where there were problems to inspect (out of compliance in 4 or more of the last 12 quarters).</p>
+    <p><b>Discharge readings over limits:</b> every site with a water-discharge permit shows the readings it reported to EPA above its permit limits in the last 3 years: which pollutant, how many times, the worst reading against its limit, and EPA's percent over. They come from EPA's national file of discharge-report violations (the same reports as EPA's effluent charts), counted once per reported value. Late or missing reports are not counted here.</p>
     <p><b>Penalties:</b> a site's penalties are EPA's 5-year total for that site. One enforcement action can cover several sites (four permits of one mining company, say), and state actions carry no case number in EPA's data, so county totals count sites with the same amount and the same action date once. That makes county totals an estimate, marked with “~”.</p>
     <p><b>Locations:</b> if a record's map position is far outside its county, it is listed on the county page but not drawn on the map. Records whose county code is out of date (Connecticut replaced its counties with planning regions in 2022) are placed by their location.</p>
     <p><b>Open EJ Score:</b> every county page scores its neighborhoods with the national version described under Open EJ Score above.</p>
@@ -240,7 +241,7 @@
 <footer class="foot">Public records only · every fact links to its source · “linked to” never means “did this” · not legal advice · <a href="#how">How this works</a> · <a href="#corrections">Corrections</a> · <a href="#check">Spot check</a></footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js" integrity="sha384-pbKNZbDshUsLnZMIVsn/t+j3xEY9PGfuX5Z22l5rcy/obXz3EwaMx1F5d9sRsJMn" crossorigin="anonymous"></script>
-<script src="nat.js?v=16"></script>
+<script src="nat.js?v=17"></script>
 <script src="app.js?v=43"></script>
 </body>
 </html>

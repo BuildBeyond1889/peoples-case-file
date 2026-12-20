@@ -24,6 +24,8 @@
 - **Phase B map (Dec 20 2026):** national PMTiles built weekly in national.yml (`collector/tiles.py` + tippecanoe 2.79.0 at a pinned commit): `points.pmtiles` (EPA sites, mines, TRI; most serious first as you zoom in; about 108 MB) and `ej.pmtiles` (Census 2024 block-group shapes coloured by Open EJ Score; about 103 MB), served from GitHub Pages with range requests. Cards read the county files. If tiles fail, the site falls back to loading points county by county. Pilot counties keep their own layers.
 - **EPA per-area refusals (HTTP 429):** when EPA's per-area service refuses twice, the pilot takes its sites from the weekly national ECHO Exporter file (same EPA data) and keeps only closed, clean sites from the published copy (`collect.py area_fallback`).
 
+- **Discharge readings over limits (Dec 20 2026):** every water-permit site, from EPA's national ICIS-NPDES effluent-violation file (`npdes_eff_downloads.zip`, 3 GB; E90 rows, last 3 years, once per reported value): 433,818 readings at 31,212 permits, on 30,420 sites. Matches the pilot's per-permit ECHO effluent charts exactly (46 of 46 Harlan/Flint permits, same counts).
+
 **Not done yet:**
 - Phase C (cross-state family pages, GLEIF bulk, USAspending/FEC bulk).
 - State adapters beyond KY/MI. **State registries are a background lookup only:** the 9 free bulk states, company names only, no officers, agents or addresses.

@@ -39,6 +39,7 @@ SOURCES = {
     'gaz': ('Census Gazetteer, counties', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_counties_national.zip'),
     'cenpop': ('Census 2020 centers of population, block groups', 'https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/CenPop2020_Mean_BG.txt'),
     'acs_c17002': ('Census ACS 5-year, C17002 ratio of income to poverty level (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-c17002.dat'),
+    'npdes_eff': ('EPA ICIS-NPDES effluent violations (national discharge readings over limits)', 'https://echo.epa.gov/files/echodownloads/npdes_eff_downloads.zip'),
     'cws_areas': ('EPA community water system service area boundaries (national)', 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/Water_System_Boundaries/FeatureServer/0/query'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
@@ -57,7 +58,7 @@ PROGRAM_LABELS = {'A': 'Air', 'W': 'Water discharge', 'D': 'Drinking water', 'H'
 
 FAC_COLS = ['frs', 'name', 'lon', 'lat', 'city', 'active', 'major', 'programs', 'qtrs_nc', 'formal_5y', 'penalties_5y',
             'last_inspection', 'last_formal', 'snc', 'flags', 'level', 'naics', 'loc_ok', 'county_from',
-            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty', 'exceed_13q']
+            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty', 'exceed_13q', 'dmr']
 MINE_COLS = ['id', 'name', 'lon', 'lat', 'kind', 'type', 'status', 'status_date', 'operator', 'operator_id', 'controller',
              'controller_id', 'controller_person', 'operators_ever', 'citations', 'sig_sub', 'last5', 'proposed', 'paid',
              'first_citation', 'last_citation', 'loc_ok', 'county_from', 'operator_person']
@@ -325,8 +326,9 @@ def silence_flags(r, water_health=None, today=None):
     return flags, level
 
 
-def epa_sites(path, cty, by_name, st_fips, water_health=None):
+def epa_sites(path, cty, by_name, st_fips, water_health=None, eff=None):
     water_health = water_health or {}
+    eff = eff or {}
     by_county, frs_fips, stats = defaultdict(list), {}, Counter()
     for r in zip_rows(path, lambda n: n.upper().endswith('.CSV')):
         stats['rows'] += 1
@@ -363,12 +365,73 @@ def epa_sites(path, cty, by_name, st_fips, water_health=None):
             inum(r.get('FAC_INFORMAL_COUNT')) or 0, (r.get('FAC_COMPLIANCE_STATUS') or '').strip() or None,
             (r.get('FAC_3YR_COMPLIANCE_HISTORY') or '').replace(' ', '_') or None, wh,
             iso(r.get('FAC_DATE_LAST_INFORMAL_ACTION')), iso(r.get('FAC_DATE_LAST_PENALTY')),
-            inum(r.get('CWA_13QTRS_EFFLNT_EXCEEDANCES')) or 0])
+            inum(r.get('CWA_13QTRS_EFFLNT_EXCEEDANCES')) or 0,
+            [eff[i] for i in (r.get('NPDES_IDS') or '').split() if i in eff] or None])
         stats['listed'] += 1
         stats['flagged'] += bool(flags)
         stats['high'] += level == 2
     log('EPA sites:', dict(stats))
     return by_county, frs_fips, dict(stats)
+
+
+# ------------------------------------------------------------------ discharge readings over limits ----
+EFF_CODE = 'E90'          # EPA violation code: an effluent (discharge) value over its permit limit
+
+
+def effluent(path, years=3, today=None):
+    """Discharge readings over permit limits, per NPDES permit, from EPA's national effluent-violation file
+    (ICIS-NPDES, the same Discharge Monitoring Reports as ECHO's effluent charts). Only E90 rows (a reported
+    value over its limit) with EPA's exceedance %, in the last `years` years, counted once per reported value.
+    Same shape as the pilot's permit 'exceed' record (collector/collect.py effluent)."""
+    today = dt.date.fromisoformat(today or TODAY)
+    cut = (today - dt.timedelta(days=365 * years)).isoformat()
+    z = zipfile.ZipFile(path)
+    name = next(n for n in z.namelist() if 'EFF_VIOLATIONS' in n.upper())
+    per, rows, kept = {}, 0, 0
+    with z.open(name) as raw:
+        lines = io.TextIOWrapper(raw, encoding='latin-1', newline='')
+        head = next(csv.reader([next(lines)]))
+        ix = {h.strip().upper(): i for i, h in enumerate(head)}
+        g = lambda r, k: r[ix[k]] if ix.get(k) is not None and ix[k] < len(r) else ''
+        tag = f'"{EFF_CODE}"'
+        for line in lines:
+            rows += 1
+            if tag not in line:                       # fast pre-filter: most rows are late or missing reports
+                continue
+            r = next(csv.reader([line]))
+            if g(r, 'VIOLATION_CODE') != EFF_CODE:
+                continue
+            pct = num(g(r, 'EXCEEDENCE_PCT'))
+            d = iso(g(r, 'MONITORING_PERIOD_END_DATE')) or ''
+            if not pct or pct <= 0 or d < cut or d > today.isoformat():
+                continue
+            pid = g(r, 'NPDES_ID')
+            key = g(r, 'DMR_VALUE_ID') or (g(r, 'PARAMETER_CODE'), d, g(r, 'STATISTICAL_BASE_CODE'), g(r, 'PERM_FEATURE_NMBR'))
+            p = per.setdefault(pid, {'seen': set(), 'months': set(), 'params': {}})
+            if key in p['seen']:
+                continue
+            p['seen'].add(key)
+            p['months'].add(d[:7])
+            kept += 1
+            q = p['params'].setdefault(g(r, 'PARAMETER_DESC') or g(r, 'PARAMETER_CODE'), {'pcts': [], 'last': '', 'worst': None})
+            q['pcts'].append(pct)
+            q['last'] = max(q['last'], d)
+            if not q['worst'] or pct > q['worst']['pct']:
+                q['worst'] = {'pct': round(pct), 'date': d, 'value': g(r, 'DMR_VALUE_STANDARD_UNITS') or g(r, 'DMR_VALUE_NMBR'),
+                              'limit': g(r, 'LIMIT_VALUE_STANDARD_UNITS'), 'unit': g(r, 'STANDARD_UNIT_DESC'),
+                              'stat': g(r, 'STATISTICAL_BASE_SHORT_DESC'), 'outfall': g(r, 'PERM_FEATURE_NMBR')}
+    out = {}
+    for pid, p in per.items():
+        plist = []
+        for nm, q in p['params'].items():
+            pc = sorted(q['pcts'])
+            plist.append({'name': nm, 'count': len(pc), 'max_pct': round(pc[-1]), 'median_pct': round(pc[len(pc) // 2]),
+                          'last': q['last'], 'worst': q['worst']})
+        plist.sort(key=lambda x: (-x['count'], -x['max_pct']))
+        out[pid] = {'id': pid, 'exceedances': len(p['seen']), 'months': len(p['months']), 'parameters': plist[:6],
+                    'url': f'https://echo.epa.gov/trends/loading-tool/reports/effluent-charts#{pid}'}
+    log(f'Discharge readings: {rows:,} violation rows read; {kept:,} readings over limits since {cut} at {len(out):,} permits')
+    return out, {'rows': rows, 'readings_over_limits': kept, 'permits': len(out), 'since': cut}
 
 
 # ------------------------------------------------------------------ MSHA ----
@@ -887,6 +950,10 @@ def main(argv):
     except Exception as e:
         log('Water service areas download failed (drinking water left out of the EJ score this run):', repr(e))
     try:
+        p['npdes_eff'], src['npdes_eff'] = download('npdes_eff', SOURCES['npdes_eff'][1], cache, max_age)
+    except Exception as e:
+        log('Effluent download failed (discharge readings left out this run):', repr(e))
+    try:
         p['sdwa'], src['sdwa'] = download('sdwa', SOURCES['sdwa'][1], cache, max_age)
     except Exception as e:
         log('SDWA download failed (water systems left out this run):', repr(e))
@@ -899,7 +966,10 @@ def main(argv):
         log(f'Water service areas: {len(areas.parts):,} polygons')
     wt, s_wt, water_health, cws = (water(p['sdwa'], cty, by_name, st_fips, areas.points() if areas else None) if 'sdwa' in p
                                    else ({}, {'error': 'not downloaded'}, {}, set()))
-    fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health)
+    eff, s_eff = effluent(p['npdes_eff']) if 'npdes_eff' in p else ({}, {'error': 'not downloaded'})
+    fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health, eff)
+    s_fac['discharge_readings'] = s_eff
+    s_fac['sites_with_readings_over_limits'] = sum(1 for rows in fac.values() for x in rows if x and x[-1])
     mn, ctl_c, op_c, s_mn = mines(p['msha_mines'], p['msha_history'], p['msha_viol'], cty, st_fips, by_name)
     tr, par_c, s_tr = tri(p['tri'], cty, by_name, frs_fips, st_fips)
     if 'acs_b01001' in p:
@@ -921,6 +991,8 @@ def main(argv):
         w.sort(key=lambda x: (-x[7], -x[5], -(x[2] or 0)))
         counts = {'epa_sites': len(facs), 'epa_listed': len(listed), 'epa_active': sum(1 for x in listed if x[5]),
                   'epa_flagged': sum(1 for x in listed if x[14]), 'epa_high': sum(1 for x in listed if x[15] == 2),
+                  'epa_over_limits': sum(1 for x in listed if x[-1]),
+                  'epa_readings_over_limits': sum({e_['id']: e_['exceedances'] for x in listed if x[-1] for e_ in x[-1]}.values()),   # a permit shared by sites counts once
                   'epa_penalties_5y': shared_once(listed), 'epa_penalties_5y_site_sum': sum(x[10] for x in listed), 'mines': len(m), 'mines_active': sum(1 for x in m if x[6] == 'Active'),
                   'mine_citations': sum(x[14] for x in m), 'tri': len(t), 'tri_lbs': sum(x[9] for x in t),
                   'water_systems': len(w), 'water_health_last5': sum(x[7] for x in w),
@@ -947,6 +1019,7 @@ def main(argv):
         'bytes': {'county_files': total, 'search': s_size, 'index': i_size},
         'rules': {
             'epa_listed': 'Active sites, plus inactive sites with any enforcement, penalty or informal action on record. Inactive sites with nothing on record are counted, not listed.',
+            'dmr': "Discharge readings over limits (fac column dmr): per water permit, the values the facility itself reported above its permit limit in the last 3 years (EPA ICIS-NPDES effluent violations, code E90), counted once per reported value, with EPA's exceedance %. Same Discharge Monitoring Reports as EPA's effluent charts.",
             'flags': 'Flags are questions worth asking, with evidence, never accusations. Silence means problems on record with no response on record: warning letters and formal actions count as a response. Inspection flags only where there were problems to inspect (out of compliance 4+ of the last 12 quarters), and only for air, water-permit and hazardous-waste programs (EPA data does not reliably carry drinking-water site visits). High priority only while EPA still lists a violation, and for drinking-water-only sites only with a health-based violation.',
             'mines': 'Every mine MSHA lists. Citations: operator citations only, vacated citations excluded. Operators and controllers who are individuals (MSHA type PERSON, or a name with no company word) are shown only as named in MSHA records, labelled as individuals, and are not searchable.',
             'tri': 'Self-reported by the facility to EPA for the latest year available. Releases are legal unless they break a permit: amounts, not violations.',

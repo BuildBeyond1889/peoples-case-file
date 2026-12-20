@@ -71,6 +71,16 @@
     ? `<p class="muted-s">Listed controller in MSHA records: ${e(m.controller)} (individual, as named in MSHA records)</p>`
     : `<p>Controlled by <b>${e(m.controller)}</b> <span class="muted-s">(MSHA controller ${e(m.controller_id || '')})</span></p>`) : '';
 
+  // Discharge readings over limits (EPA ICIS-NPDES, last 3 years): same layout as the pilot's permit cards.
+  const over = (v) => `${n(v)}% over`;
+  function dmrHtml(x) {
+    if (!x.dmr || !x.dmr.length) return (x.programs || '').includes('W') && meta.sources.npdes_eff ? '<p class="note good">No discharge readings over its limits in the last 3 years of reports to EPA.</p>' : '';
+    return `<h3 class="fp-sub" style="margin-top:18px">Discharge readings over permit limits</h3>${x.dmr.map((ex) => `<div class="exc"><p class="exc-h"><b class="hot">Permit ${e(ex.id)}: over its limits ${n(ex.exceedances)} time${ex.exceedances === 1 ? '' : 's'}</b> in the last 3 years (${n(ex.months)} month${ex.months === 1 ? '' : 's'})</p>
+      <ol class="hist">${ex.parameters.map((p) => `<li><b>${e(p.name)}</b> · ${n(p.count)}× · worst <span class="hot">${over(p.max_pct)}</span>${p.worst ? `<span class="when">${e(p.worst.value)} vs limit ${e(p.worst.limit)} ${e(p.worst.unit || '')} (${e((p.worst.stat || '').toLowerCase())}) · ${e(p.worst.date || '')} · outfall ${e(p.worst.outfall || '?')} · typical ${over(p.median_pct)}</span>` : ''}</li>`).join('')}</ol>
+      <a class="rlink" href="${e(ex.url)}" target="_blank" rel="noopener">EPA effluent charts for ${e(ex.id)}</a></div>`).join('')}
+      <p class="note">Each is a value the facility itself reported to EPA above its permit limit; the % is EPA’s. Counted once per reported value.</p>`;
+  }
+
   // ------------------------------------------------------------ map cards ----
   function facCard(x, c) {
     const fl = flagList(x);
@@ -83,9 +93,10 @@
       ${quarterStrip(x)}${x.qtrs_nc || x.status ? complianceNote(x) : ''}
       ${x.penalties_5y ? '<p class="note">Penalties are EPA’s 5-year total for this site. One enforcement action can cover several sites, so don’t add sites together.</p>' : ''}
       ${fl.length ? T.flagsHtml(fl, '', x.level === 2 ? 'high' : 'medium') : ''}
+      ${dmrHtml(x)}
       <p class="muted-s">EPA programs: ${e(programs(x.programs))}${x.naics ? ' · industry code (NAICS) ' + e(x.naics) : ''}</p>
       <div class="btns"><a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>${frsBtn(x.frs)}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
-      ${estNote(x)}${T.recordActions('facility', x.frs, x.name)}${srcLine(['echo'])}`);
+      ${estNote(x)}${T.recordActions('facility', x.frs, x.name)}${srcLine(x.dmr ? ['echo', 'npdes_eff'] : ['echo'])}`);
   }
   function mineCard(x, c) {
     T.show(`<p class="eyebrow">MINE · ${e(x.kind.toUpperCase())} · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
@@ -265,6 +276,7 @@
     s.push(`${place(c)} has ${n(k.epa_active)} active EPA-regulated sites on record${closed ? `, plus ${pl(closed, 'closed site', 'closed sites')} with an enforcement history` : ''}.`);
     if (k.epa_high) s.push(`${n(k.epa_high)} of them have high-priority silence flags: violations still open with no enforcement response on record, or no inspection in over 5 years.`);
     if (k.epa_flagged > k.epa_high) s.push(`${n(k.epa_flagged - k.epa_high)} ${k.epa_high ? 'more have' : 'have'} lower-priority flags, such as repeated violations answered only with warning letters.`);
+    if (k.epa_over_limits) s.push(`${pl(k.epa_over_limits, 'site', 'sites')} reported ${pl(k.epa_readings_over_limits, 'discharge reading', 'discharge readings')} over ${k.epa_over_limits === 1 ? 'its' : 'their'} water-permit limits in the last 3 years.`);
     if (k.mines) s.push(`MSHA lists ${n(k.mines)} mines here (${n(k.mines_active)} active), with ${n(k.mine_citations)} safety citations over the years.`);
     if (k.tri) s.push(`${n(k.tri)} facilities reported ${lbs(k.tri_lbs)} of toxic chemical releases in ${e(meta.sources.tri.year)} (on site, and sent elsewhere for disposal).`);
     if (k.ej_block_groups) s.push(k.ej_top_fifth ? `${pl(k.ej_top_fifth, 'neighborhood', 'neighborhoods')} (about ${n(k.ej_top_fifth_people)} people) ${k.ej_top_fifth === 1 ? 'is' : 'are'} in ${e(c.state)}’s top fifth on our Open EJ Score, which counts these records near where people live alongside income and age.` : `None of its ${pl(k.ej_block_groups, 'neighborhood', 'neighborhoods')} is in ${e(c.state)}’s top fifth on our Open EJ Score.`);
