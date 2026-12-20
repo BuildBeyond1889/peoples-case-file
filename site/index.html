@@ -168,6 +168,7 @@
     <p><b>Penalties:</b> a site's penalties are EPA's 5-year total for that site. One enforcement action can cover several sites (four permits of one mining company, say), and state actions carry no case number in EPA's data, so county totals count sites with the same amount and the same action date once. That makes county totals an estimate, marked with “~”.</p>
     <p><b>Locations:</b> if a record's map position is far outside its county, it is listed on the county page but not drawn on the map. Records whose county code is out of date (Connecticut replaced its counties with planning regions in 2022) are placed by their location.</p>
     <p><b>Open EJ Score:</b> every county page scores its neighborhoods with the national version described under Open EJ Score above.</p>
+    <p><b>The map:</b> zoomed out, each county is one dot. Zoom in and every drawable site, mine and toxic release reporter appears, the most serious first: high-priority flags, then other flags, then active sites, then closed ones. Turn on “Neighborhoods: Open EJ Score” to color every neighborhood by its score (Census 2024 block-group shapes, simplified for the map). Tap anything for its card; the cards read the same county files as the county pages.</p>
     <p><b>Not yet national:</b> state permits and comment alerts, state business registries and state campaign money. Each county page says what it has and what it doesn't. A blank means “not collected”, never “clean”.</p>
     <p><b>People:</b> mine controllers who are individuals are shown only as named in MSHA records, after the operating company, and are not searchable. No contact names, e-mails, phone numbers or mailing addresses are read from the drinking-water files.</p>
   </article>
@@ -238,7 +239,8 @@
 </main>
 <footer class="foot">Public records only · every fact links to its source · “linked to” never means “did this” · not legal advice · <a href="#how">How this works</a> · <a href="#corrections">Corrections</a> · <a href="#check">Spot check</a></footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="nat.js?v=11"></script>
+<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js" integrity="sha384-pbKNZbDshUsLnZMIVsn/t+j3xEY9PGfuX5Z22l5rcy/obXz3EwaMx1F5d9sRsJMn" crossorigin="anonymous"></script>
+<script src="nat.js?v=12"></script>
 <script src="app.js?v=42"></script>
 </body>
 </html>

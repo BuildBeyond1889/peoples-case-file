@@ -132,6 +132,12 @@
     busy = true;
     try {
       const m = T.map, z = m.getZoom();
+      if (tiles()) {                        // national tiles: the map library loads what's on screen by itself
+        for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) m.setLayoutProperty(id, 'visibility', z >= TILE_Z && layerOn[id] ? 'visible' : 'none');
+        m.setLayoutProperty('nat-cty', 'visibility', z < TILE_Z && layerOn['nat-cty'] ? 'visible' : 'none');
+        for (const id of ['nat-ej', 'nat-ej-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', layerOn['nat-ej'] ? 'visible' : 'none');
+        return;
+      }
       const showPts = z >= 8;
       for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPts && layerOn[id] ? 'visible' : 'none');
       m.setLayoutProperty('nat-cty', 'visibility', !showPts && layerOn['nat-cty'] ? 'visible' : 'none');
@@ -146,25 +152,58 @@
       redraw();
     } finally { busy = false; if (again) { again = false; refresh(); } }
   }
-  const layerOn = { 'nat-cty': true, 'nat-fac': true, 'nat-mines': true, 'nat-tri': true };
+  const layerOn = { 'nat-cty': true, 'nat-fac': true, 'nat-mines': true, 'nat-tri': true, 'nat-ej': false };
+  const TILE_Z = 6;                         // with tiles: county dots below this zoom, records from it
+  const tiles = () => !!(meta.tiles && meta.tiles.points && window.pmtiles);
+  const tileUrl = (t) => 'pmtiles://' + new URL('nat/' + t.file, location.href).href;
+  const EJ_COLORS = ['#1E2630', '#33505E', '#7E8A6A', '#D9963F', '#EE7D67'];
+  function ejCard(x, c) {
+    T.show(`<p class="eyebrow">NEIGHBORHOOD · OPEN EJ SCORE · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(bgName(x.geoid))}</h2>
+      <ul class="natlist">${ejRow(x, c.state).replace('<details>', '<details open>')}</ul>
+      <p class="note">Our own open formula, not EPA’s EJScreen. It counts records near where people live, not exposure or illness. Census figures are estimates with margins of error.</p>
+      <div class="btns"><a class="btn primary" href="#county/${e(c.fips)}">${e(c.name)} page</a><a class="btn" href="#how-ej">How it works</a></div>
+      ${srcLine(['echo', 'tri', 'msha_viol', 'sdwa', 'cws_areas', 'cenpop', 'acs_c17002', 'acs_b01001'])}`);
+  }
   function addLayers() {
     const m = T.map;
+    const useTiles = tiles();
+    if (useTiles && !NAT._proto) { NAT._proto = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', NAT._proto.tile); }
     const cty = { type: 'FeatureCollection', features: idx.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { f: c.fips, epa: c.epa, high: c.epa_high, mines: c.mines } })) };
     m.addSource('nat-cty', { type: 'geojson', data: cty });
-    for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) m.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    const src = {};                          // layer id -> source (+ source-layer when tiled)
+    if (useTiles) {
+      m.addSource('nat-pts', { type: 'vector', url: tileUrl(meta.tiles.points), attribution: 'EPA ECHO · MSHA · EPA TRI' });
+      for (const [id, sl] of [['nat-fac', 'fac'], ['nat-mines', 'mines'], ['nat-tri', 'tri']]) src[id] = { source: 'nat-pts', 'source-layer': sl };
+    } else {
+      for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) { m.addSource(id, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }); src[id] = { source: id }; }
+    }
     const before = m.getLayer('mines') ? 'mines' : undefined;   // national points sit under the pilot layers
+    if (useTiles && meta.tiles.ej) {
+      m.addSource('nat-ej', { type: 'vector', url: tileUrl(meta.tiles.ej), attribution: 'US Census Bureau' });
+      const under = m.getLayer('ej') ? 'ej' : before;
+      m.addLayer({ id: 'nat-ej', type: 'fill', source: 'nat-ej', 'source-layer': 'ej', layout: { visibility: 'none' }, paint: {
+        'fill-color': ['case', ['==', ['get', 'score'], null], '#14181E', ['step', ['get', 'score'], EJ_COLORS[0], 20, EJ_COLORS[1], 40, EJ_COLORS[2], 60, EJ_COLORS[3], 80, EJ_COLORS[4]]],
+        'fill-opacity': 0.55 } }, under);
+      m.addLayer({ id: 'nat-ej-line', type: 'line', source: 'nat-ej', 'source-layer': 'ej', minzoom: 9, layout: { visibility: 'none' },
+        paint: { 'line-color': '#0A0C0F', 'line-width': 0.6, 'line-opacity': 0.7 } }, under);
+      m.on('click', 'nat-ej', async (ev) => {
+        if (m.queryRenderedFeatures(ev.point).some((f) => f.layer.type === 'circle' || f.layer.id === 'ej')) return;   // a record or the pilot score on top wins
+        const p = ev.features[0].properties, d = await county(p.f), x = d.ej.find((r) => r.geoid === p.g);
+        if (x) ejCard(x, byFips[p.f] || d);
+      });
+    }
     m.addLayer({ id: 'nat-cty', type: 'circle', source: 'nat-cty', paint: {
       'circle-color': ['step', ['get', 'high'], '#33505E', 5, '#A87A70', 25, '#EE7D67'],
       'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'epa']], 0, 2, 30, 5, 120, 14],
       'circle-opacity': 0.75, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 0.6 } }, before);
-    m.addLayer({ id: 'nat-fac', type: 'circle', source: 'nat-fac', layout: { visibility: 'none', 'circle-sort-key': ['get', 'level'] }, paint: {
+    m.addLayer({ id: 'nat-fac', type: 'circle', ...src['nat-fac'], layout: { visibility: 'none', 'circle-sort-key': ['get', 'level'] }, paint: {
       'circle-color': ['match', ['get', 'level'], 2, '#EE7D67', 1, '#A87A70', ['case', ['==', ['get', 'active'], 1], '#86B6CC', '#4A525E']],
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'level'], 2, 4, 1, 3, 1.6], 13, ['match', ['get', 'level'], 2, 8, 1, 6, 4]],
       'circle-opacity': 0.85, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 0.6 } }, before);
-    m.addLayer({ id: 'nat-tri', type: 'circle', source: 'nat-tri', layout: { visibility: 'none' }, paint: {
+    m.addLayer({ id: 'nat-tri', type: 'circle', ...src['nat-tri'], layout: { visibility: 'none' }, paint: {
       'circle-color': '#C39BD3', 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'lbs']], 0, 3, 1000, 7, 4000, 14],
       'circle-opacity': 0.85, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
-    m.addLayer({ id: 'nat-mines', type: 'circle', source: 'nat-mines', layout: { visibility: 'none', 'circle-sort-key': ['get', 'cites'] }, paint: {
+    m.addLayer({ id: 'nat-mines', type: 'circle', ...src['nat-mines'], layout: { visibility: 'none', 'circle-sort-key': ['get', 'cites'] }, paint: {
       'circle-color': ['case', ['==', ['get', 'active'], 1], '#E3A44E', '#5A6270'],
       'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 3, 10, 7, 40, 14],
       'circle-opacity': 0.9, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
@@ -175,14 +214,16 @@
       const x = d[kind].find((r) => String(r[key]) === String(p.k)); if (x) card(x, byFips[p.f] || d);
     };
     m.on('click', 'nat-fac', pick('fac', facCard)); m.on('click', 'nat-mines', pick('mines', mineCard)); m.on('click', 'nat-tri', pick('tri', triCard));
-    for (const id of ['nat-cty', 'nat-fac', 'nat-mines', 'nat-tri']) {
+    for (const id of ['nat-cty', 'nat-fac', 'nat-mines', 'nat-tri', 'nat-ej']) {
       m.on('mouseenter', id, () => (m.getCanvas().style.cursor = 'pointer')); m.on('mouseleave', id, () => (m.getCanvas().style.cursor = ''));
     }
     m.on('moveend', refresh);
     $l().insertAdjacentHTML('beforeend', `<p class="eyebrow natsep">EVERY US COUNTY · FEDERAL RECORDS</p>
       ${[['nat-cty', 'Counties (zoomed out)', n(idx.length)], ['nat-fac', 'EPA-regulated sites', n(meta.stats.epa.listed)], ['nat-mines', 'Mines', n(meta.stats.mines.mines)], ['nat-tri', 'Toxic release reporters', n(meta.stats.tri.facilities)]]
-        .map(([id, name, c]) => `<label><input type="checkbox" data-nat="${id}" checked>${e(name)} <span class="count">${c}</span><span class="tag">national</span></label>`).join('')}
-      <p class="muted-s">Zoom in to see sites. Data built ${e(meta.built)}.</p>`);
+        .concat(useTiles && meta.tiles.ej ? [['nat-ej', 'Neighborhoods: Open EJ Score', n(meta.stats.ej.block_groups)]] : [])
+        .map(([id, name, c]) => `<label><input type="checkbox" data-nat="${id}" ${layerOn[id] ? 'checked' : ''}>${e(name)} <span class="count">${c}</span><span class="tag">national</span></label>`).join('')}
+      ${useTiles && meta.tiles.ej ? `<div class="ejlegend">${EJ_COLORS.map((c, i) => `<span><i style="background:${c}"></i>${i * 20}–${i * 20 + 20}</span>`).join('')}</div>` : ''}
+      <p class="muted-s">${useTiles ? 'Zoom in for every site: the most serious show first.' : 'Zoom in to see sites.'} Data built ${e(meta.built)}.</p>`);
     $l().addEventListener('change', (ev) => { const id = ev.target.dataset.nat; if (!id) return; layerOn[id] = ev.target.checked; refresh(); });
     refresh();
   }
@@ -266,7 +307,7 @@
         <li>✗ State business registry, state campaign money: not connected yet</li></ul>
         <p class="muted-s">A blank here means “not collected”, never “clean”.</p></article>
       <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>
-      ${srcLine(['echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
+      ${srcLine(['echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'cws_areas', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
     </div>`;
     el.oninput = (ev) => { const t = ev.target.closest('[data-filter]'); if (!t) return; const v = t.value.toLowerCase().trim(), ul = document.getElementById(t.dataset.filter);
       const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];

@@ -34,6 +34,23 @@ class AreaFallback(unittest.TestCase):
         self.assertEqual(p['as_of'], '2026-12-19')
         self.assertEqual(rep['echo_fallback']['flint-mi']['national_file_facilities'], 1)
 
+    def test_fresh_national_first_closed_kept(self):
+        bb = collect.AREAS['flint-mi']['bbox']
+        old = lambda frs: {'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [-83.7, 43.0]},
+                           'properties': {'ids': {'frs': frs}, 'as_of': '2026-12-01'}}
+        orig = collect.live_facilities_fallback
+        try:
+            collect.live_facilities_fallback = lambda rep, a, b: [old('1'), old('closed-clean')]
+            rep = {}
+            fresh, kept = collect.area_fallback(rep, 'flint-mi', bb, nat(BASE))
+            self.assertEqual([f['properties']['ids']['frs'] for f in fresh], ['1'])          # fresh copy wins
+            self.assertEqual([f['properties']['ids']['frs'] for f in kept], ['closed-clean'])
+            self.assertEqual(rep['echo_fallback']['flint-mi']['kept_closed_from_published'], 1)
+            fresh, kept = collect.area_fallback({}, 'flint-mi', bb, {'as_of': 'x', '_cols': COLS, 'fac': []})
+            self.assertEqual((fresh, len(kept)), ([], 2))                                     # no national file: keep all
+        finally:
+            collect.live_facilities_fallback = orig
+
     def test_recent_warning_letter_is_warnings_only(self):
         fe, _ = self.run_one(informal_5y=2, last_informal=collect.TODAY)
         self.assertEqual([f['code'] for f in fe[0]['properties']['flags']], ['warnings_only'])

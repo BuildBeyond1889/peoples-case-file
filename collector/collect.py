@@ -2231,6 +2231,25 @@ def national_area_facilities(report, area_id, bbox, nat=None):
         log(f'ECHO fallback: {len(feats)} {area_id} facilities from the national county file')
     return feats
 
+def area_fallback(report, area_id, bbox, nat=None):
+    """EPA's per-area service refused twice. Fresh first: the area's sites from the national county file (EPA's
+    weekly ECHO Exporter bulk download, which isn't rate-limited), flagged and ranked like fresh ones. That file
+    leaves out closed sites with no compliance or enforcement record, so those are kept from the published copy.
+    Only when the national file is unavailable is the whole published copy kept. Returns (fresh, kept)."""
+    fresh = national_area_facilities(report, area_id, bbox, nat)
+    live = live_facilities_fallback(report, area_id, bbox)
+    if not fresh:
+        return [], live
+    have = {f['properties'].get('ids', {}).get('frs') for f in fresh}
+    old = [f for f in live if (f['properties'].get('ids') or {}).get('frs') not in have]
+    report.setdefault('echo_fallback', {})[area_id] = {
+        'national_file_facilities': len(fresh), 'kept_closed_from_published': len(old), 'as_of': fresh[0]['properties'].get('as_of'),
+        'why': "EPA ECHO's per-area service refused the request; sites taken from EPA's weekly national ECHO Exporter "
+               'file (same EPA data), plus closed sites with a clean record kept from the last published copy'}
+    log(f'ECHO fallback {area_id}: {len(fresh)} from the national file, {len(old)} closed sites kept from the published copy')
+    return fresh, old
+
+
 def main():
     if held := source_holds.install_guard():                 # D9: no request reaches a held host
         log('Source holds active:', ', '.join(h['id'] for h in held))
@@ -2260,10 +2279,9 @@ def main():
         except Exception as e:
             log(f'ECHO {area_id} failed again:', repr(e))
             report.setdefault('echo_errors', []).append(f'{area_id}: {e!r}')
-            live = live_facilities_fallback(report, area_id, AREAS[area_id]['bbox'])
-            kept += live
-            if not live:   # nothing published to keep: build from the national file, flagged and ranked like fresh ones
-                facilities += national_area_facilities(report, area_id, AREAS[area_id]['bbox'])
+            fresh, old = area_fallback(report, area_id, AREAS[area_id]['bbox'])
+            facilities += fresh
+            kept += old
     if facilities:   # fresh records only; kept ones were enriched and ranked when first published
         try:
             report['npdes_enriched'] = npdes_enrich(facilities)
