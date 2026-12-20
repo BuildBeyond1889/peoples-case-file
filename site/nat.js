@@ -367,15 +367,59 @@
           ${isC && past.length ? `<article><h2>Mines it controlled before (${n(d.past_total)})</h2><p class="muted-s">From MSHA’s controller history, most recent first. Dates as MSHA records them; a blank date is unknown, not ongoing.</p>${table(past, '', pastLi, 'cf-past-' + d.kind[0])}</article>` : ''}`;
       }
     const cover = d.kind === 'parent' ? 'Facilities that report this parent to EPA, with each one’s EPA compliance record and discharge readings (linked by EPA ID)' : 'Mines MSHA lists under this company, with citations and penalties (linked by MSHA ID)';
+    body += corpHtml(d);
     return { head, lede, strip, body, cover, rows: { ['cf-fac-' + d.kind[0]]: [facs, facLi], ['cf-mine-' + d.kind[0]]: [mines, mineLi], ['cf-past-' + d.kind[0]]: [past, pastLi] } };
+  }
+  const lei = (x) => x && x.lei ? `<a href="https://search.gleif.org/#/record/${e(x.lei)}" target="_blank" rel="noopener">${e(x.name || x.lei)}</a> <span class="muted-s">LEI ${e(x.lei)}${x.country ? ' · ' + e(x.country) : ''}</span>` : '';
+  const REASON = { 'non consolidating': 'no company consolidates it in its accounts (it reports itself as the top of its group)',
+    'natural persons': 'it is controlled by one or more individuals, not a company', 'no known person': 'it reports no known controlling person or company',
+    'no lei': 'its parent has no LEI', 'non public': 'the parent was not disclosed, as GLEIF’s rules allow; this is not proof of anything',
+    'binding legal commitments': 'not disclosed: the company cites legal commitments', 'legal obstacles': 'not disclosed: the company cites legal obstacles',
+    'disclosure detrimental': 'not disclosed: the company says disclosure would harm it', 'consent not obtained': 'not disclosed: the parent did not consent',
+    'detriment not excluded': 'not disclosed: harm to the company could not be ruled out' };
+  const reason = (r) => REASON[r] || ('reason given: ' + r);
+  function corpHtml(d) {
+    const c = d.corporate; if (!c) return '';
+    const li = [];
+    if (c.lei) {
+      const L = c.lei;
+      li.push(`<li><span><b>Global company register (GLEIF):</b> ${lei(L)}${L.jur ? ` <span class="muted-s">· registered in ${e(L.jur)}</span>` : ''}<br><span class="muted-s">matched because: ${L.why.map(e).join(' · ')}</span>
+        <br><span class="muted-s">GLEIF record ${e(L.registration || '')}${L.updated ? ', last updated ' + e(L.updated) : ''}${L.registration === 'lapsed' ? ': not renewed, so it may be out of date' : ''}. Parents are as the company last reported them to GLEIF.</span>
+        ${L.direct ? `<br>Direct parent: ${lei(L.direct)}${L.direct.since ? ` <span class="muted-s">since ${e(L.direct.since)}</span>` : ''}${L.direct.reported ? ` <span class="muted-s">· reported ${e(L.direct.reported)}${L.direct.status === 'lapsed' ? ' (lapsed: may be out of date)' : ''}</span>` : ''}` : L.direct_not_reported ? `<br><span class="muted-s">No direct parent reported to GLEIF; ${e(reason(L.direct_not_reported))}</span>` : ''}
+        ${L.ultimate && (!L.direct || L.ultimate.lei !== L.direct.lei) ? `<br>Ultimate parent: ${lei(L.ultimate)}` : L.ultimate_not_reported && !L.direct_not_reported ? `<br><span class="muted-s">No ultimate parent reported; ${e(reason(L.ultimate_not_reported))}</span>` : ''}</span></li>`);
+    }
+    if (c.sec) {
+      const S = c.sec;
+      li.push(`<li><span><b>SEC filer:</b> <a href="${e(S.edgar)}" target="_blank" rel="noopener">${e(S.name)}</a> <span class="muted-s">CIK ${e(S.cik)}${S.tickers && S.tickers.length ? ' · ' + S.tickers.map(e).join(', ') + (S.exchanges && S.exchanges.length ? ' (' + S.exchanges.map(e).join(', ') + ')' : '') : ''}${S.inc ? ' · incorporated in ' + e(S.inc) : ''}${S.hq ? ' · HQ ' + e(S.hq) : ''}</span><br><span class="muted-s">matched because: ${S.why.map(e).join(' · ')}</span></span></li>`);
+    }
+    for (const r of c.sec_reports || []) li.push(`<li><span><b>SEC mine-safety exhibit:</b> ${r.url ? `<a href="${e(r.url)}" target="_blank" rel="noopener">${e(r.name || 'CIK ' + r.cik)}</a>` : e(r.name || 'CIK ' + r.cik)}’s annual report (Exhibit 95) lists ${n(r.mines)} of the mines on this page${r.of ? ` (the page has ${n(r.of)} active mines)` : ''}.${r.most ? '' : ' <span class="muted-s">A few shared mines (a sale, a swap, or a contractor reporting where it works) do not make it the same corporate family.</span>'}</span></li>`);
+    for (const r of c.sec_parent_lists || []) li.push(`<li><span><b>Named as a subsidiary:</b> ${r.url ? `<a href="${e(r.url)}" target="_blank" rel="noopener">${e(r.name)}</a>` : e(r.name)}’s latest annual report (Exhibit 21) lists “${e(r.as)}”.<br><span class="muted-s">matched because: ${e(r.why)}</span></span></li>`);
+    const fams = (c.families || []).map((f) => `<a href="#company/f-${e(f.id)}">${e(f.name || 'corporate family')}</a> <span class="muted-s">(${n(f.pages)} company pages)</span>`);
+    return `<article><h2>Owners and parents: global register and SEC</h2>
+      ${fams.length ? `<p><b>Corporate family:</b> ${fams.join(' · ')}</p>` : ''}
+      <ul class="mines-list">${li.join('')}</ul>
+      <p class="muted-s">A parent or subsidiary is a separate company, responsible for its own records: “linked to” never means “did this”. Matches use the same legal name plus a fact that ties them, and only when one company qualifies.</p></article>`;
+  }
+  async function renderFamily(key, el, d) {
+    el.innerHTML = `<div class="fp-wrap prose wide">
+      <div class="fp-crumb"><a href="#">Home</a> / <span>Corporate family</span></div>
+      <header><p class="eyebrow">CORPORATE FAMILY${d.lei ? ' · LEI ' + e(d.lei) : ''}${d.cik ? ' · SEC CIK ' + e(d.cik) : ''}</p><h1 class="serif">${e(d.name || 'Corporate family')}</h1>
+      <p class="lede2">${n(d.members.length)} company pages on The People’s Case are tied to ${e(d.name || 'this company')} through the global company register (GLEIF) or its SEC filings: as the company itself, a subsidiary its annual report names, or a mine operator whose mines its mine-safety exhibit lists.</p></header>
+      <div class="btns">${d.lei ? `<a class="btn" href="https://search.gleif.org/#/record/${e(d.lei)}" target="_blank" rel="noopener">GLEIF record ↗</a>` : ''}${d.cik ? `<a class="btn" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${e(d.cik)}" target="_blank" rel="noopener">SEC filings ↗</a>` : ''}</div>
+      <article><h2>Companies in this family (${n(d.members.length)})</h2><ul class="mines-list">${d.members.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">tied through ${m.via.map(e).join(' and ')}${m.lei ? ' · LEI ' + e(m.lei) : ''}${m.sec ? ' · CIK ' + e(m.sec) : ''}</span></span></li>`).join('')}</ul>
+      <p class="muted-s">Each company page says exactly why it is tied here. A parent and its subsidiaries are separate companies, each responsible for its own records.</p></article>
+      <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
+      ${srcLine(Object.keys(d.sources || {}))}
+    </div>`;
   }
   const famGet = async (k) => { try { return await T.getJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
   const maybeHtml = (d) => d.maybe && d.maybe.length ? `<article><h2>Possibly the same company, not joined (${n(d.maybe.length)})</h2><p class="muted-s">Same or nearly the same name, but nothing in the records confirms it, so these stay separate until checked. Never treat these as the same company.</p><ul class="mines-list">${d.maybe.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">${m.why.map(e).join(' · ')}</span></span></li>`).join('')}</ul></article>` : '';
   NAT.renderCompany = async (key, el) => {
     await initReady;
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading company…</p></div>';
-    let d = /^[cop]-[a-z0-9-]+$/i.test(key) && (await NAT.load()) ? await famGet(key) : null;
+    let d = /^[copf]-[a-z0-9-]+$/i.test(key) && (await NAT.load()) ? await famGet(key) : null;
     if (!d) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">Company not found</h1><p>No company page under that name. Try the search box.</p><p><a href="#">Home</a></p></div>'; return; }
+    if (d.kind === 'family') { renderFamily(key, el, d); return; }
     if (d.company && d.company.lead !== key) { location.replace('#company/' + d.company.lead); return; }
     const parts = [d];
     if (d.company) for (const m of d.company.members.slice(1)) { const x = await famGet(m.key); if (x) parts.push(x); }
@@ -394,7 +438,7 @@
       ${parts.map(maybeHtml).join('')}
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         ${ps.map((p) => `<li>✓ ${p.cover}</li>`).join('')}
-        <li>✗ Not yet joined: SEC filings and the global company register (LEI), federal contracts, campaign donations and lobbying${one ? `, and ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company` : ''}</li></ul>
+        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li><li>✗ Not yet joined: federal contracts, campaign donations and lobbying${one ? `, and ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company` : ''}</li></ul>
         <p class="muted-s">A blank means “not collected”, never “clean”. “Linked to” never means “did this.”</p></article>
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine([...new Set(parts.flatMap((x) => Object.keys(x.sources || {})))])}
@@ -419,7 +463,7 @@
     const cos = v.length < 3 ? [] : searchRows.filter((r) => (r[2] || '').toLowerCase().includes(v)).sort((a, b) => b[3].length - a[3].length)
       .filter((r) => !r[4] || !r[5] || (seen.has(r[5]) ? false : seen.add(r[5]))).slice(0, 15);
     if (!cties.length && !cos.length) return '';
-    const label = { controller: 'MSHA controller', operator: 'Mine operator', parent: 'Parent company (TRI)' };
+    const label = { controller: 'MSHA controller', operator: 'Mine operator', parent: 'Parent company (TRI)', family: 'Corporate family (GLEIF / SEC)' };
     return `${cties.length ? `<details open><summary>Counties (${cties.length})</summary><ul class="mines-list">${cties.map((c) =>
       `<li><a class="rowlink" href="#county/${e(c.fips)}"><span>${e(place(c))}</span><span class="count">${n(c.epa)} EPA sites</span></a></li>`).join('')}</ul></details>` : ''}
       ${cos.length ? `<details open><summary>Companies, every county (${cos.length})</summary><ul class="mines-list">${cos.map((r) =>

@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import national as N  # noqa: E402
 import privacy  # noqa: E402
 import companies  # noqa: E402
+import corporate  # noqa: E402
 
 
 def real_id(v):
@@ -41,7 +42,7 @@ def history(path):
     return out
 
 
-def build(nat, cache):
+def build(nat, cache, sec_dir=None, gleif=None):
     meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
     cols = meta['cols']
     F, M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('fac', 'mines', 'tri'))
@@ -115,6 +116,21 @@ def build(nat, cache):
     for pid, items in par.items():
         nodes['p-' + pid] = {'names': variants['p-' + pid], 'states': {st for _, st, _ in items}, 'links': set()}
     groups, maybe = companies.join(nodes)
+    # Phase C step 3: global company register (GLEIF LEI) and SEC filers, and through them corporate families
+    for k, n in nodes.items():
+        rows = (ctl if k[0] == 'c' else op).get(k[2:], []) if k[0] in 'co' else []
+        n['mines'] = {r['id'] for r in rows}
+        n['active'] = {r['id'] for r in rows if r['status'] == 'Active'}
+    sec = corporate.load_sec(sec_dir) if sec_dir and os.path.isdir(os.path.join(sec_dir, 'c')) else None
+    corp, cfam = corporate.link(nodes, sec, gleif)
+    if sec:
+        sm = json.load(open(os.path.join(sec_dir, 'meta.json'), encoding='utf-8'))
+        meta['sources']['sec_ex'] = {'title': 'SEC EDGAR: listed companies, annual-report subsidiaries (Exhibit 21), mine-safety exhibits (Exhibit 95)',
+                                     'url': 'https://www.sec.gov/edgar/search/', 'pulled': sm.get('as_of'), 'raw_published': True,
+                                     'sha256': __import__('hashlib').sha256(open(os.path.join(sec_dir, 'index.json'), 'rb').read()).hexdigest(),
+                                     'note': f"{sm.get('companies')} companies, built by home/sec_national.py (sec-data branch)"}
+    if gleif:
+        meta['sources'].update(gleif.get('meta', {}))
     ref = lambda k: {'key': k, 'name': names[k], 'kind': companies.KIND[k[0]]}
 
     def write(key, obj):
@@ -128,6 +144,14 @@ def build(nat, cache):
             stats['joined'] += 1
         if key in maybe:
             obj['maybe'] = [dict(ref(m['key']), why=m['why']) for m in maybe[key]]
+        if key in corp:
+            c = dict(corp[key])
+            fids = c.pop('families', [])
+            if fids:
+                c['families'] = [{'id': f, 'name': cfam[f]['name'], 'pages': len(cfam[f]['members'])} for f in fids]
+            obj['corporate'] = c
+            obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'})
+            stats['corp'] += 1
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -195,6 +219,21 @@ def build(nat, cache):
                'foreign_parents': sorted({r['foreign_parent'] for r in facs if r['foreign_parent']})}
         write('p-' + pid, {'kind': 'parent', 'id': pid, 'name': names['p-' + pid], 'as_of': meta['built'], 'sources': src_p,
                            'totals': tot, 'facilities': facs})
+    kfips = {'c-' + k: {r['fips'] for r in v} for k, v in ctl.items()}
+    kfips.update({'o-' + k: {r['fips'] for r in v} for k, v in op.items()})
+    kfips.update({'p-' + k: {f for f, _, _ in v} for k, v in par.items()})
+    fam_rows = []
+    for fid, f in cfam.items():               # one small page per corporate family (2+ of our pages)
+        mem = [dict(ref(k), via=f['via'].get(k, []), lei=(corp[k].get('lei') or {}).get('lei'), sec=(corp[k].get('sec') or {}).get('cik'))
+               for k in f['members'] if k in keys]
+        if len(mem) < 2:
+            continue
+        with open(os.path.join(out_dir, 'f-' + fid + '.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'kind': 'family', 'id': fid, 'name': f['name'], 'lei': f['lei'], 'cik': f['cik'], 'as_of': meta['built'],
+                       'members': mem, 'sources': {k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'}},
+                      fh, separators=(',', ':'), ensure_ascii=False)
+        stats['f'] += 1
+        fam_rows.append(['family', fid, f['name'], sorted(set().union(*(kfips.get(m['key'], set()) for m in mem))), 'f-' + fid, None, None])
     # search.json: point each company row at its page
     sp = os.path.join(nat, 'search.json')
     s = json.load(open(sp, encoding='utf-8'))
@@ -207,10 +246,15 @@ def build(nat, cache):
         key = key if key in keys else None
         g = groups.get(key) if key else None
         r[pi:] = [key, g['lead'] if g else None, len(g['members']) if g else None]
+    s['rows'] = [r for r in s['rows'] if r[0] != 'family'] + fam_rows
     with open(sp, 'w', encoding='utf-8') as fh:
         json.dump(s, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine_no_page': stats['o_single'],
                         'parents': stats['p'], 'built': meta['built'],
+                        'corporate_pages': stats['f'], 'pages_with_lei_or_sec': stats['corp'],
+                        'with_lei': sum(1 for v in corp.values() if 'lei' in v), 'with_sec': sum(1 for v in corp.values() if 'sec' in v),
+                        'with_sec_mine_exhibit': sum(1 for v in corp.values() if 'sec_reports' in v),
+                        'with_sec_subsidiary_listing': sum(1 for v in corp.values() if 'sec_parent_lists' in v),
                         'joined_pages': stats['joined'], 'companies_joined': len({g['lead'] for g in groups.values()}),
                         'pages_with_possible_matches': len(maybe), 'join_rule': companies.ALGO,
                         'suppressions_applied': {k[4:]: v for k, v in stats.items() if k.startswith('sup:')}}
@@ -222,4 +266,12 @@ def build(nat, cache):
 
 if __name__ == '__main__':
     a = sys.argv
-    build(a[1], a[a.index('--cache') + 1] if '--cache' in a else os.path.join(a[1], '..', 'nat-cache'))
+    cache = a[a.index('--cache') + 1] if '--cache' in a else os.path.join(a[1], '..', 'nat-cache')
+    gl = None
+    if '--no-gleif' not in a:
+        try:
+            paths, gm = corporate.gleif_download(cache)
+            gl = dict(paths, meta=gm)
+        except Exception as e:                   # GLEIF down: build without it, say so
+            N.log('GLEIF not available:', repr(e))
+    build(a[1], cache, a[a.index('--sec') + 1] if '--sec' in a else None, gl)

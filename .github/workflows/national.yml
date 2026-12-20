@@ -30,8 +30,13 @@ jobs:
         run: python -m unittest discover -s collector -p 'test_*.py'
       - name: Build the national layer
         run: python collector/national.py nat --cache nat-cache
-      - name: Company family pages (every state, joined by official IDs)
-        run: python collector/families.py nat --cache nat-cache
+      - name: SEC company data (built on Lu's PC from EDGAR; sec-data branch)
+        run: |
+          if git fetch -q --depth=1 origin sec-data 2>/dev/null; then
+            mkdir -p nat-sec && git archive FETCH_HEAD sec | tar -x -C nat-sec
+          else echo "no sec-data branch: company pages are built without SEC links"; fi
+      - name: Company family pages (every state; GLEIF and SEC links)
+        run: python collector/families.py nat --cache nat-cache --sec nat-sec/sec
       - name: Previous build (for the row-count check)
         env:
           GH_TOKEN: ${{ github.token }}
