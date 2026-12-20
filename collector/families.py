@@ -19,6 +19,7 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import national as N  # noqa: E402
 import privacy  # noqa: E402
+import companies  # noqa: E402
 
 
 def real_id(v):
@@ -46,7 +47,7 @@ def build(nat, cache):
     F, M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('fac', 'mines', 'tri'))
     idx = {r[0]: r for r in json.load(open(os.path.join(nat, 'counties.json'), encoding='utf-8'))['rows']}
     ctl, op, par = defaultdict(list), defaultdict(list), defaultdict(list)
-    names = {}
+    names, variants = {}, defaultdict(set)
     fac_by_frs = {}
     mine_fips = {}
     for f in sorted(idx):
@@ -66,13 +67,16 @@ def build(nat, cache):
             if real_id(x[M['controller_id']]) and not x[M['controller_person']]:
                 ctl[x[M['controller_id']]].append(row)
                 names['c-' + x[M['controller_id']]] = x[M['controller']]
+                variants['c-' + x[M['controller_id']]].add(x[M['controller']])
             if real_id(x[M['operator_id']]) and not x[M['operator_person']]:
                 op[x[M['operator_id']]].append(row)
                 names['o-' + x[M['operator_id']]] = x[M['operator']]
+                variants['o-' + x[M['operator_id']]].add(x[M['operator']])
         for x in d.get('tri') or []:
             if x[T['parent']]:
                 par[slug(x[T['parent']])].append((f, st, x))
                 names['p-' + slug(x[T['parent']])] = x[T['parent']]
+                variants['p-' + slug(x[T['parent']])].add(x[T['parent']])
     hist = {}
     p_hist = os.path.join(cache, 'ControllerOperatorHistory.zip')
     if os.path.exists(p_hist):
@@ -99,10 +103,31 @@ def build(nat, cache):
         return {'cols': c, 'rows': [[r.get(k) for k in c] for r in rows]}
 
     sup, keys = privacy.load_suppressions(), set()
+    # Phase C step 2: which pages are one company (companies.py, the engine's legal-name rules)
+    nodes = {}
+    for cid, rows in ctl.items():
+        nodes['c-' + cid] = {'names': variants['c-' + cid], 'states': {r['state'] for r in rows},
+                             'links': {'o-' + r['operator_id'] for r in rows if real_id(r['operator_id']) and not r['operator_person']}}
+    for oid, rows in op.items():
+        if len(rows) >= 2:
+            nodes['o-' + oid] = {'names': variants['o-' + oid], 'states': {r['state'] for r in rows},
+                                 'links': {'c-' + r['controller_id'] for r in rows if real_id(r['controller_id'])}}
+    for pid, items in par.items():
+        nodes['p-' + pid] = {'names': variants['p-' + pid], 'states': {st for _, st, _ in items}, 'links': set()}
+    groups, maybe = companies.join(nodes)
+    ref = lambda k: {'key': k, 'name': names[k], 'kind': companies.KIND[k[0]]}
 
     def write(key, obj):
         """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
         records), turn row lists into tables, write. A record-scope match on the page itself drops the page."""
+        if key in groups:
+            g = groups[key]
+            obj['company'] = {'lead': g['lead'], 'members': [ref(k) for k in g['members']],
+                              'why': [{'a': x, 'b': y, 'why': w} for x in g['members'] for y, w in g['why'][x].items() if x < y],
+                              'rule': g['algo']}
+            stats['joined'] += 1
+        if key in maybe:
+            obj['maybe'] = [dict(ref(m['key']), why=m['why']) for m in maybe[key]]
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -173,16 +198,21 @@ def build(nat, cache):
     # search.json: point each company row at its page
     sp = os.path.join(nat, 'search.json')
     s = json.load(open(sp, encoding='utf-8'))
-    if 'page' not in s['cols']:
-        s['cols'].append('page')
+    for c in ('page', 'company', 'records'):
+        if c not in s['cols']:
+            s['cols'].append(c)
     pi = s['cols'].index('page')
     for r in s['rows']:
         key = {'controller': 'c-' + str(r[1]), 'operator': 'o-' + str(r[1]), 'parent': 'p-' + slug(r[2])}.get(r[0])
-        r[pi:] = [key if key in keys else None]
+        key = key if key in keys else None
+        g = groups.get(key) if key else None
+        r[pi:] = [key, g['lead'] if g else None, len(g['members']) if g else None]
     with open(sp, 'w', encoding='utf-8') as fh:
         json.dump(s, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine_no_page': stats['o_single'],
                         'parents': stats['p'], 'built': meta['built'],
+                        'joined_pages': stats['joined'], 'companies_joined': len({g['lead'] for g in groups.values()}),
+                        'pages_with_possible_matches': len(maybe), 'join_rule': companies.ALGO,
                         'suppressions_applied': {k[4:]: v for k, v in stats.items() if k.startswith('sup:')}}
     with open(os.path.join(nat, 'meta.json'), 'w', encoding='utf-8') as fh:
         json.dump(meta, fh, separators=(',', ':'), ensure_ascii=False)
