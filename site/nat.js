@@ -10,6 +10,8 @@
   const PILOT = { '21095': 'harlan', '26049': 'flint' };   // richer pilot layers already on the map
   const MSHA_LOOKUP = 'https://www.msha.gov/mine-data-retrieval-system';
   const dfr = (frs) => 'https://echo.epa.gov/detailed-facility-report?fid=' + encodeURIComponent(frs);
+  const frsUrl = (frs) => 'https://frs-public.epa.gov/ords/frs_public2/fii_query_detail.disp_program_facility?p_registry_id=' + encodeURIComponent(frs);   // EPA's registry record: loads even when ECHO's report is busy
+  const frsBtn = (frs) => `<a class="btn" href="${e(frsUrl(frs))}" target="_blank" rel="noopener" title="EPA Facility Registry Service: the same ID in EPA's master list">EPA registry record ↗</a>`;
   const obj = (cols, r) => { const o = {}; cols.forEach((c, i) => (o[c] = r[i])); return o; };
   const e = (s) => T.esc(s), n = (x) => T.num(x), usd = (x) => T.usd(x);
   const lbs = (x) => (x >= 1e6 ? (x / 1e6).toFixed(1).replace(/\.0$/, '') + ' million' : n(x)) + ' lbs';
@@ -82,7 +84,7 @@
       ${x.penalties_5y ? '<p class="note">Penalties are EPA’s 5-year total for this site. One enforcement action can cover several sites, so don’t add sites together.</p>' : ''}
       ${fl.length ? T.flagsHtml(fl, '', x.level === 2 ? 'high' : 'medium') : ''}
       <p class="muted-s">EPA programs: ${e(programs(x.programs))}${x.naics ? ' · industry code (NAICS) ' + e(x.naics) : ''}</p>
-      <div class="btns"><a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a><a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
+      <div class="btns"><a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>${frsBtn(x.frs)}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
       ${estNote(x)}${T.recordActions('facility', x.frs, x.name)}${srcLine(['echo'])}`);
   }
   function mineCard(x, c) {
@@ -106,7 +108,7 @@
         <div class="stat"><span class="k">To air</span><span class="v">${lbs(x.air)}</span></div><div class="stat"><span class="k">To water</span><span class="v">${lbs(x.water)}</span></div>
         <div class="stat"><span class="k">Carcinogens</span><span class="v ${x.carcinogen_lbs ? 'warm' : ''}">${lbs(x.carcinogen_lbs)}</span><span class="s">${x.pfas ? 'reports PFAS' : ''}</span></div></div>
       <p class="note">Self-reported by the facility to EPA. The total counts releases on site and amounts sent elsewhere for disposal. Releases are legal unless they break a permit: these are amounts, not violations.</p>
-      <div class="btns">${x.frs ? `<a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>` : ''}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
+      <div class="btns">${x.frs ? `<a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>${frsBtn(x.frs)}` : ''}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
       ${estNote(x)}${T.recordActions('tri', x.tri, x.name)}${srcLine(['tri'])}`);
   }
 

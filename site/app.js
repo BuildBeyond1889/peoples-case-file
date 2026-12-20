@@ -138,6 +138,9 @@
       map.on('mouseenter', L.id, () => (map.getCanvas().style.cursor = 'pointer'));
       map.on('mouseleave', L.id, () => (map.getCanvas().style.cursor = ''));
     }
+    // Zoomed out, the pilot counties are county dots like every other county; their detail appears from zoom 6.
+    const pilotIds = new Set(LAYERS.flatMap((L) => [L.id, L.id + '-line']));
+    for (const l of map.getStyle().layers) if (pilotIds.has(l.id)) map.setLayerZoomRange(l.id, 6, 24);
     buildLayerList();
   }
 
@@ -459,7 +462,7 @@
       <div class="row"><span class="lbl">Formal enforcement, 5 yrs</span><span>${p.formal_actions_5y ?? '—'}</span></div>
       ${link ? `<div class="btns"><button type="button" class="btn" data-mine="${esc(link.mine_id)}">${link.confidence === 'high' ? 'Same Kentucky mine permit as' : 'Possibly the same site as'} mine: ${esc(link.mine)} →</button></div>` : ''}
       <div class="btns">${packBtn('facility', { ...p, ids }, p.name + (ids.frs ? ' (EPA FRS ' + ids.frs + ')' : ''))}</div>
-      <p class="src">SOURCE: ${p.source_url ? `<a href="${esc(p.source_url)}" target="_blank" rel="noopener">EPA ECHO facility report</a>` : 'EPA ECHO'} · ICIS-NPDES permits, inspections and enforcement · ECHO effluent charts · pulled ${esc(p.as_of)}</p>
+      <p class="src">SOURCE: ${p.source_url ? `<a href="${esc(p.source_url)}" target="_blank" rel="noopener">EPA ECHO facility report</a>` : 'EPA ECHO'}${parse(p.ids, {}).frs ? ` (if EPA's report page is busy: <a href="https://frs-public.epa.gov/ords/frs_public2/fii_query_detail.disp_program_facility?p_registry_id=${encodeURIComponent(parse(p.ids, {}).frs)}" target="_blank" rel="noopener">EPA registry record</a>)` : ''} · ICIS-NPDES permits, inspections and enforcement · ECHO effluent charts · pulled ${esc(p.as_of)}</p>
       ${recordActions('facility', ids.frs, p.name)}
       <p class="src pro">IDS: FRS ${esc(ids.frs)}${permits.length ? ' · NPDES ' + permits.map((x) => esc(x.id)).join(', ') : ''}${triInfo ? ' · TRI ' + esc(triInfo.tri_id) : ''}</p>`);
   }
