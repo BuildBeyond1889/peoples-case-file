@@ -181,7 +181,7 @@
     if (useTiles && meta.tiles.ej) {
       m.addSource('nat-ej', { type: 'vector', url: tileUrl(meta.tiles.ej), attribution: 'US Census Bureau' });
       const under = m.getLayer('ej') ? 'ej' : before;
-      m.addLayer({ id: 'nat-ej', type: 'fill', source: 'nat-ej', 'source-layer': 'ej', layout: { visibility: 'none' }, paint: {
+      m.addLayer({ id: 'nat-ej', type: 'fill', source: 'nat-ej', 'source-layer': 'ej', minzoom: TILE_Z, layout: { visibility: 'none' }, paint: {
         'fill-color': ['case', ['==', ['get', 'score'], null], '#14181E', ['step', ['get', 'score'], EJ_COLORS[0], 20, EJ_COLORS[1], 40, EJ_COLORS[2], 60, EJ_COLORS[3], 80, EJ_COLORS[4]]],
         'fill-opacity': 0.55 } }, under);
       m.addLayer({ id: 'nat-ej-line', type: 'line', source: 'nat-ej', 'source-layer': 'ej', minzoom: 9, layout: { visibility: 'none' },
@@ -201,11 +201,11 @@
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'level'], 2, 4, 1, 3, 1.6], 13, ['match', ['get', 'level'], 2, 8, 1, 6, 4]],
       'circle-opacity': 0.85, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 0.6 } }, before);
     m.addLayer({ id: 'nat-tri', type: 'circle', ...src['nat-tri'], layout: { visibility: 'none' }, paint: {
-      'circle-color': '#C39BD3', 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'lbs']], 0, 3, 1000, 7, 4000, 14],
+      'circle-color': '#C39BD3', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['interpolate', ['linear'], ['sqrt', ['get', 'lbs']], 0, 1.5, 1000, 2.5, 4000, 4.5], 10, ['interpolate', ['linear'], ['sqrt', ['get', 'lbs']], 0, 3, 1000, 7, 4000, 14]],
       'circle-opacity': 0.85, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
     m.addLayer({ id: 'nat-mines', type: 'circle', ...src['nat-mines'], layout: { visibility: 'none', 'circle-sort-key': ['get', 'cites'] }, paint: {
       'circle-color': ['case', ['==', ['get', 'active'], 1], '#E3A44E', '#5A6270'],
-      'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 3, 10, 7, 40, 14],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 1.5, 10, 2.5, 40, 4.5], 10, ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 3, 10, 7, 40, 14]],
       'circle-opacity': 0.9, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
     m.on('click', 'nat-cty', (ev) => { location.hash = '#county/' + ev.features[0].properties.f; });
     const pick = (kind, card) => async (ev) => {
@@ -223,14 +223,14 @@
         .concat(useTiles && meta.tiles.ej ? [['nat-ej', 'Neighborhoods: Open EJ Score', n(meta.stats.ej.block_groups)]] : [])
         .map(([id, name, c]) => `<label><input type="checkbox" data-nat="${id}" ${layerOn[id] ? 'checked' : ''}>${e(name)} <span class="count">${c}</span><span class="tag">national</span></label>`).join('')}
       ${useTiles && meta.tiles.ej ? `<div class="ejlegend">${EJ_COLORS.map((c, i) => `<span><i style="background:${c}"></i>${i * 20}–${i * 20 + 20}</span>`).join('')}</div>` : ''}
-      <p class="muted-s">${useTiles ? 'Zoom in for every site: the most serious show first.' : 'Zoom in to see sites.'} Data built ${e(meta.built)}.</p>`);
+      <p class="muted-s">${useTiles ? 'Zoom in for every site (the most serious show first) and for neighborhood colors.' : 'Zoom in to see sites.'} Data built ${e(meta.built)}.</p>`);
     $l().addEventListener('change', (ev) => { const id = ev.target.dataset.nat; if (!id) return; layerOn[id] = ev.target.checked; refresh(); });
     refresh();
   }
   const $l = () => document.getElementById('layerList');
 
   NAT.init = async (t) => {
-    T = t; initDone();
+    T = t; initDone(); NAT.map = () => T.map;
     if (!(await NAT.load())) return;
     addLayers();
   };

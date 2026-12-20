@@ -21,8 +21,10 @@
 
 - **Open EJ Score (national, Dec 19 2026):** all 240,160 block groups with residents (about 338M people), scored within their state. Distances are from the Census 2020 population center of each block group (records within 1 mile count fully, 1–3 miles half), because there are no national block-group shapes yet. All six ingredients (ACS 2020–2024 for vulnerability). Discharges over limits: ECHO's 13-quarter effluent exceedance count per permit holder. Drinking water: health-based violations (5 yrs) of the community systems whose EPA-mapped service area contains the population center: 194,536 block groups matched; the rest (private wells, unmapped) have no water value, never zero. Hawaii: no health-based violations on record, so not available there. Connecticut water systems are now placed by service area (543 systems; its county pages had listed none).
 
+- **Phase B map (Dec 20 2026):** national PMTiles built weekly in national.yml (`collector/tiles.py` + tippecanoe 2.79.0 at a pinned commit): `points.pmtiles` (EPA sites, mines, TRI; most serious first as you zoom in; about 108 MB) and `ej.pmtiles` (Census 2024 block-group shapes coloured by Open EJ Score; about 103 MB), served from GitHub Pages with range requests. Cards read the county files. If tiles fail, the site falls back to loading points county by county. Pilot counties keep their own layers.
+- **EPA per-area refusals (HTTP 429):** when EPA's per-area service refuses twice, the pilot takes its sites from the weekly national ECHO Exporter file (same EPA data) and keeps only closed, clean sites from the published copy (`collect.py area_fallback`).
+
 **Not done yet:**
-- Phase B (PMTiles pan-anywhere map).
 - Phase C (cross-state family pages, GLEIF bulk, USAspending/FEC bulk).
 - State adapters beyond KY/MI. **State registries are a background lookup only:** the 9 free bulk states, company names only, no officers, agents or addresses.
 
