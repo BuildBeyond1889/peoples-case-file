@@ -34,6 +34,17 @@
       "was": "County summaries called every high-priority flag 'serious problems with little or no response'. Toxic release totals didn't say they include waste sent elsewhere for disposal. The water list showed an all-time violation total next to a 5-year figure without saying so. 'No health-based violations' read as a clean record.",
       "now": "Summaries say what high priority means and count lower-priority flags separately. Toxic release totals say they include amounts sent elsewhere for disposal. The water list says 'violations, all years'. It says 'no health-based violations on record'.",
       "why": "Found in our own audit against EPA's field definitions."
+    },
+    {
+      "date": "2026-12-19",
+      "record": {
+        "kind": "site",
+        "id": "ct-water-systems",
+        "name": "Connecticut county pages: drinking water"
+      },
+      "was": "All nine Connecticut county pages listed no drinking-water systems. EPA's records name Connecticut's old counties, which the Census replaced with planning regions in 2022, so no system was matched to a county.",
+      "now": "Connecticut systems are placed by their mapped service area (EPA's national service-area boundaries), and their violations are listed.",
+      "why": "Found while adding drinking water to the national Open EJ Score."
     }
   ]
 }

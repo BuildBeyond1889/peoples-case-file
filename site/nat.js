@@ -24,6 +24,8 @@
       d.fac = d.fac.map((r) => obj(meta.cols.fac, r)); d.mines = d.mines.map((r) => obj(meta.cols.mines, r));
       d.tri = d.tri.map((r) => obj(meta.cols.tri, r)); d.water = d.water.map((r) => obj(meta.cols.water, r));
       d.ej = meta.cols.ej && d.ej ? d.ej.map((r) => obj(meta.cols.ej, r)) : [];
+      const wn = Object.fromEntries(d.water.map((w) => [w.pwsid, w.name]));     // names for the EJ drinking-water line
+      for (const x of d.ej) x.wn = wn;
       return d;
     }).catch((err) => { cache.delete(f); throw err; }));
     return cache.get(f);
@@ -197,18 +199,20 @@
   // Our own open formula, NOT EPA's EJScreen. Built per Census block group by collector/national.py.
   const bgName = (g) => `Block group ${g.slice(11)}, tract ${String(Number(g.slice(5, 9)))}${g.slice(9, 11) === '00' ? '' : '.' + g.slice(9, 11)}`;
   const EJN = [['p_sites', 'Problem sites nearby', 'w_sites', (x) => `${n(x.n_sites)} flagged EPA site${x.n_sites === 1 ? '' : 's'}${x.n_high ? ` (${n(x.n_high)} high priority)` : ''} within 3 miles`],
+    ['p_exceed', 'Discharges over permit limits', 'w_exceed', (x) => x.n_exceed ? `${n(x.exceed)} readings over limits, last 13 quarters (weighted), ${n(x.n_exceed)} permit holder${x.n_exceed === 1 ? '' : 's'} within 3 miles` : 'no permit holder over its limits within 3 miles'],
     ['p_tri', 'Toxic releases', 'w_tri', (x) => x.n_tri ? `${lbs(x.tri_lbs)} (weighted) from ${n(x.n_tri)} reporter${x.n_tri === 1 ? '' : 's'} within 3 miles` : 'no reporter within 3 miles'],
     ['p_mines', 'Mine safety citations', 'w_mines', (x) => x.n_mines ? `${n(x.mine_cit)} citations, 5 yrs (weighted), ${n(x.n_mines)} mine${x.n_mines === 1 ? '' : 's'} within 3 miles` : 'no cited mine within 3 miles'],
+    ['p_water', 'Drinking water', 'w_water', (x) => x.water == null ? 'no mapped water-system service area here (private wells, or not mapped)' : `${n(x.water)} health-based violation${x.water === 1 ? '' : 's'} in 5 yrs · served by ${(x.water_ids || '').split(' ').map((id) => x.wn[id] ? `${x.wn[id]} (${id})` : id).join(', ')}${x.n_water > 5 ? ` and ${n(x.n_water - 5)} more` : ''}`],
     ['p_vuln', 'Vulnerability (income, age)', 'w_vuln', (x) => x.low_income_pct == null ? 'no Census estimate' : `${x.low_income_pct}% below twice the poverty line · ${x.age_pct}% under 5 or over 64`]];
-  const ejW = () => ({ w_sites: meta.ej_weights.sites, w_tri: meta.ej_weights.tri, w_mines: meta.ej_weights.mines, w_vuln: meta.ej_weights.vuln });
+  const ejW = () => Object.fromEntries(Object.entries(meta.ej_weights).map(([k, v]) => ['w_' + k, v]));
   function ejRow(x, st) {
     const w = ejW(), top = (x.p_score || 0) >= 80;
     return `<li data-t="${e(bgName(x.geoid).toLowerCase())}"><details><summary><span>${e(bgName(x.geoid))} <span class="muted-s">about ${n(x.pop)} people</span></span>
       <span class="count ${top ? 'hot' : ''}">${x.score == null ? 'no score' : `${x.score}/100${top ? ` · top fifth in ${e(st)}` : ''}`}</span></summary>
-      <div class="ejparts">${EJN.map(([k, name, wk, txt]) => `<div class="ejpart"><span>${e(name)}${x[k] == null ? ' <i class="muted-s">(not available in this state)</i>' : ''} <i class="muted-s">weight ${w[wk]}</i></span>
+      <div class="ejparts">${EJN.filter(([k]) => k in x).map(([k, name, wk, txt]) => `<div class="ejpart"><span>${e(name)}${x[k] == null ? ` <i class="muted-s">(${k !== 'p_water' ? 'not available in this state' : x.water == null ? 'not available here' : 'no health-based violations on record in this state'})</i>` : ''} <i class="muted-s">weight ${w[wk]}</i></span>
         <span class="ejbar"><i style="width:${x[k] == null ? 0 : Math.max(1, x[k])}%"></i></span><span class="mono-s">${x[k] == null ? '—' : T.ord(x[k]) + ' pct in ' + e(st)} · ${e(txt(x))}</span></div>`).join('')}
-        <div class="ejpart"><span>Drinking water, discharges over limits <i class="muted-s">(not in the national score yet)</i></span></div></div>
-      <p class="muted-s">Higher than ${x.p_score == null ? '—' : x.p_score + '%'} of neighborhoods in ${e(st)}. Distances are from the block group's 2020 population center. <a href="https://data.census.gov/profile?g=1500000US${e(x.geoid)}" target="_blank" rel="noopener">Census profile</a></p></details></li>`;
+</div>
+      <p class="muted-s">${x.p_score == null ? 'No score.' : x.p_score >= 100 ? `Among the very highest in ${e(st)}.` : `Higher than ${x.p_score}% of neighborhoods in ${e(st)}.`} Distances are from the block group's 2020 population center. <a href="https://data.census.gov/profile?g=1500000US${e(x.geoid)}" target="_blank" rel="noopener">Census profile</a></p></details></li>`;
   }
 
   // ------------------------------------------------------------ county page ----
@@ -258,7 +262,7 @@
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         <li>✓ EPA-regulated sites, compliance, enforcement and penalties (ECHO)</li><li>✓ Mines, operators, controllers and safety citations (MSHA)</li>
         <li>✓ Toxic releases and reported parent companies (TRI)</li><li>✓ Community drinking-water systems and violations (SDWIS)</li>
-        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, toxic releases, mine citations, income and age (drinking water and discharges over limits not in it yet)' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li><li>✗ State permits and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
+        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, discharges over limits, toxic releases, mine citations, drinking water, income and age' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li><li>✗ State permits and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
         <li>✗ State business registry, state campaign money: not connected yet</li></ul>
         <p class="muted-s">A blank here means “not collected”, never “clean”.</p></article>
       <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>

@@ -39,6 +39,7 @@ SOURCES = {
     'gaz': ('Census Gazetteer, counties', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_counties_national.zip'),
     'cenpop': ('Census 2020 centers of population, block groups', 'https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/CenPop2020_Mean_BG.txt'),
     'acs_c17002': ('Census ACS 5-year, C17002 ratio of income to poverty level (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-c17002.dat'),
+    'cws_areas': ('EPA community water system service area boundaries (national)', 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/Water_System_Boundaries/FeatureServer/0/query'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
@@ -56,16 +57,17 @@ PROGRAM_LABELS = {'A': 'Air', 'W': 'Water discharge', 'D': 'Drinking water', 'H'
 
 FAC_COLS = ['frs', 'name', 'lon', 'lat', 'city', 'active', 'major', 'programs', 'qtrs_nc', 'formal_5y', 'penalties_5y',
             'last_inspection', 'last_formal', 'snc', 'flags', 'level', 'naics', 'loc_ok', 'county_from',
-            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty']
+            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty', 'exceed_13q']
 MINE_COLS = ['id', 'name', 'lon', 'lat', 'kind', 'type', 'status', 'status_date', 'operator', 'operator_id', 'controller',
              'controller_id', 'controller_person', 'operators_ever', 'citations', 'sig_sub', 'last5', 'proposed', 'paid',
              'first_citation', 'last_citation', 'loc_ok', 'county_from', 'operator_person']
 TRI_COLS = ['tri', 'frs', 'name', 'lon', 'lat', 'city', 'parent', 'foreign_parent', 'year', 'lbs', 'air', 'water',
             'chemicals', 'carcinogen_lbs', 'pfas', 'loc_ok', 'county_from']
 EJ_COLS = ['geoid', 'lon', 'lat', 'pop', 'low_income_pct', 'age_pct', 'sites', 'n_sites', 'n_high', 'tri_lbs', 'n_tri',
-           'mine_cit', 'n_mines', 'p_sites', 'p_tri', 'p_mines', 'p_vuln', 'p_low_income', 'p_age', 'score', 'p_score']
+           'mine_cit', 'n_mines', 'p_sites', 'p_tri', 'p_mines', 'p_vuln', 'p_low_income', 'p_age', 'score', 'p_score',
+           'exceed', 'n_exceed', 'p_exceed', 'water', 'n_water', 'water_ids', 'p_water']
 # Default weights = the pilot's "Balanced" preset (site/app.js EJ_PRESETS), over the ingredients available nationally.
-EJ_WEIGHTS = {'sites': 3, 'tri': 2, 'mines': 2, 'vuln': 3}
+EJ_WEIGHTS = {'sites': 3, 'exceed': 3, 'tri': 2, 'mines': 2, 'water': 3, 'vuln': 3}
 EJ_FULL_MI, EJ_HALF_MI = 1.0, 3.0
 WATER_COLS = ['pwsid', 'name', 'population', 'source', 'violations', 'health', 'last5', 'health_last5', 'lead_copper',
               'open', 'latest']
@@ -360,7 +362,8 @@ def epa_sites(path, cty, by_name, st_fips, water_health=None):
             naics[0] if naics else None, loc_ok(cty.get(f), xy), how[0],
             inum(r.get('FAC_INFORMAL_COUNT')) or 0, (r.get('FAC_COMPLIANCE_STATUS') or '').strip() or None,
             (r.get('FAC_3YR_COMPLIANCE_HISTORY') or '').replace(' ', '_') or None, wh,
-            iso(r.get('FAC_DATE_LAST_INFORMAL_ACTION')), iso(r.get('FAC_DATE_LAST_PENALTY'))])
+            iso(r.get('FAC_DATE_LAST_INFORMAL_ACTION')), iso(r.get('FAC_DATE_LAST_PENALTY')),
+            inum(r.get('CWA_13QTRS_EFFLNT_EXCEEDANCES')) or 0])
         stats['listed'] += 1
         stats['flagged'] += bool(flags)
         stats['high'] += level == 2
@@ -486,7 +489,10 @@ def tri(path, cty, by_name, frs_fips, st_fips):
 SDWA_SYSTEM_FIELDS = {'PWSID', 'PWS_NAME', 'PWS_ACTIVITY_CODE', 'PWS_TYPE_CODE', 'POPULATION_SERVED_COUNT', 'GW_SW_CODE'}  # never ADMIN/EMAIL/PHONE/ADDRESS
 
 
-def water(path, cty, by_name):
+def water(path, cty, by_name, st_fips=None, area_xy=None):
+    """Active community water systems by county served. A system whose county on record no longer exists (Connecticut's
+    2022 planning regions) is placed by its mapped service area instead (area_xy: PWSID -> a point of that area)."""
+    area_xy = area_xy or {}
     z = zipfile.ZipFile(path)
     names = z.namelist()
 
@@ -498,7 +504,7 @@ def water(path, cty, by_name):
     for r in rows('PUB_WATER_SYSTEMS'):
         if r.get('PWS_ACTIVITY_CODE') == 'A' and r.get('PWS_TYPE_CODE') == 'CWS':      # active community systems (homes)
             systems[r['PWSID']] = {k: r.get(k) for k in SDWA_SYSTEM_FIELDS}
-    served = defaultdict(set)
+    served, served_by_area = defaultdict(set), set()
     for r in rows('GEOGRAPHIC_AREAS'):
         pid = r.get('PWSID')
         if pid not in systems:
@@ -513,6 +519,12 @@ def water(path, cty, by_name):
             fips = next((k for k, c in cty.items() if c['state'] == st and k.endswith(f)), None)
         if fips:
             served[pid].add(fips)
+    for pid, s in systems.items():
+        if not served.get(pid) and pid in area_xy:
+            f = nearest(cty, (st_fips or {}).get(pid[:2]), area_xy[pid])
+            if f:
+                served[pid].add(f)
+                served_by_area.add(pid)
     viol = defaultdict(dict)
     health_any = defaultdict(set)      # every system (schools, workplaces too): health-based violation ids, last 5 years
     for r in rows('VIOLATIONS'):
@@ -538,8 +550,9 @@ def water(path, cty, by_name):
         for f in served.get(pid, ()):
             by_county[f].append(row)
             stats['placed'] += 1
+    stats['placed_by_service_area'] = len(served_by_area)
     log('Water:', dict(stats))
-    return by_county, dict(stats), {k: len(v) for k, v in health_any.items()}
+    return by_county, dict(stats), {k: len(v) for k, v in health_any.items()}, set(systems)
 
 
 # ------------------------------------------------------------------ Open EJ Score (national) ----
@@ -601,14 +614,19 @@ class Grid:
 
 
 def ej_points(fac, mn, tr):
-    """Grids of the records the score counts: flagged EPA sites (high = 2), TRI pounds, MSHA citations (5 yrs).
+    """Grids of the records the score counts: flagged EPA sites (high = 2), discharge readings over permit limits
+    (ECHO, last 13 quarters), TRI pounds, MSHA citations (5 yrs).
     Only records whose coordinates sit inside their county (loc_ok)."""
     F, M, T = ({c: i for i, c in enumerate(cols)} for cols in (FAC_COLS, MINE_COLS, TRI_COLS))
-    g = {'sites': Grid(), 'tri': Grid(), 'mines': Grid()}
+    g = {'sites': Grid(), 'exceed': Grid(), 'tri': Grid(), 'mines': Grid()}
     for rows in fac.values():
         for x in rows:
-            if x and x[F['level']] and x[F['lon']] is not None and x[F['loc_ok']]:
+            if not x or x[F['lon']] is None or not x[F['loc_ok']]:
+                continue
+            if x[F['level']]:
                 g['sites'].add(x[F['lon']], x[F['lat']], 2 if x[F['level']] == 2 else 1)
+            if x[F['exceed_13q']]:
+                g['exceed'].add(x[F['lon']], x[F['lat']], x[F['exceed_13q']])
     for rows in tr.values():
         for x in rows:
             if (x[T['lbs']] or 0) > 0 and x[T['lon']] is not None and x[T['loc_ok']]:
@@ -620,11 +638,117 @@ def ej_points(fac, mn, tr):
     return g
 
 
-def ej(p_cen, p_c17, p_b01, fac, mn, tr, cty):
+def cws_areas_download(cache, max_age_days):
+    """EPA's national community water system service-area boundaries, paged from its public feature service into
+    one cached GeoJSON (PWSID + generalized shape only). Boundaries come from states where they publish them and
+    from EPA's model elsewhere."""
+    url = SOURCES['cws_areas'][1]
+    path = os.path.join(cache, 'cws_service_areas.geojson')
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age_days * 86400:
+        log(f'cws_areas: reusing {path}')
+    else:
+        log(f'cws_areas: downloading {url}')
+        feats, off = [], 0
+        while True:
+            q = urllib.parse.urlencode({'where': '1=1', 'outFields': 'PWSID', 'returnGeometry': 'true', 'outSR': 4326,
+                                        'geometryPrecision': 5, 'maxAllowableOffset': 0.0005, 'orderByFields': 'OBJECTID',
+                                        'resultOffset': off, 'resultRecordCount': 2000, 'f': 'geojson'})
+            for attempt in range(4):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url + '?' + q, headers={'User-Agent': UA}), timeout=300) as r:
+                        page = json.load(r)
+                    if 'features' not in page:
+                        raise RuntimeError(f"no features: {str(page)[:200]}")
+                    break
+                except Exception as e:
+                    log(f'  page {off}: attempt {attempt + 1} failed: {e!r}')
+                    if attempt == 3:
+                        raise
+                    time.sleep(20 * (attempt + 1))
+            got = page['features']
+            feats += [{'type': 'Feature', 'properties': {'PWSID': (f.get('properties') or {}).get('PWSID')}, 'geometry': f['geometry']}
+                      for f in got if f.get('geometry')]
+            off += len(got)
+            if not got or not (page.get('properties') or {}).get('exceededTransferLimit') and not page.get('exceededTransferLimit'):
+                break
+        if len(feats) < 1000:
+            raise RuntimeError(f'cws_areas: only {len(feats)} areas')
+        tmp = path + '.part'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'type': 'FeatureCollection', 'features': feats}, f, separators=(',', ':'))
+        os.replace(tmp, path)
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 22), b''):
+            h.update(b)
+    return path, {'title': SOURCES['cws_areas'][0], 'url': url, 'file': os.path.basename(path), 'bytes': os.path.getsize(path),
+                  'sha256': h.hexdigest(), 'raw_published': True,
+                  'pulled': dt.datetime.fromtimestamp(os.path.getmtime(path), dt.timezone.utc).isoformat(timespec='seconds')}
+
+
+class Areas:
+    """Polygons indexed by 0.1-degree cells, for 'which service areas contain this point'."""
+    CELL = 0.1
+
+    def __init__(self, features):
+        self.parts, self.cells = [], defaultdict(list)
+        for f in features:
+            pid, g = (f.get('properties') or {}).get('PWSID'), f.get('geometry') or {}
+            polys = g.get('coordinates') or []
+            if g.get('type') == 'Polygon':
+                polys = [polys]
+            elif g.get('type') != 'MultiPolygon':
+                continue
+            for rings in polys:
+                pts = [p for ring in rings for p in ring]
+                if not pid or not pts:
+                    continue
+                bb = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+                i = len(self.parts)
+                self.parts.append((pid, bb, rings))
+                for cx in range(int(math.floor(bb[0] / self.CELL)), int(math.floor(bb[2] / self.CELL)) + 1):
+                    for cy in range(int(math.floor(bb[1] / self.CELL)), int(math.floor(bb[3] / self.CELL)) + 1):
+                        self.cells[(cx, cy)].append(i)
+
+    @staticmethod
+    def inside(x, y, rings):
+        """Even-odd ray test over every ring (outer ring and holes)."""
+        c = False
+        for ring in rings:
+            n = len(ring)
+            for k in range(n):
+                x1, y1 = ring[k][0], ring[k][1]
+                x2, y2 = ring[k - 1][0], ring[k - 1][1]
+                if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                    c = not c
+        return c
+
+    def points(self):
+        """PWSID -> centre of the bounding box of that system's largest mapped part."""
+        best = {}
+        for pid, bb, _ in self.parts:
+            a = (bb[2] - bb[0]) * (bb[3] - bb[1])
+            if pid not in best or a > best[pid][0]:
+                best[pid] = (a, ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2))
+        return {k: v[1] for k, v in best.items()}
+
+    def containing(self, lon, lat):
+        out = set()
+        for i in self.cells.get((int(math.floor(lon / self.CELL)), int(math.floor(lat / self.CELL))), ()):
+            pid, bb, rings = self.parts[i]
+            if pid not in out and bb[0] <= lon <= bb[2] and bb[1] <= lat <= bb[3] and self.inside(lon, lat, rings):
+                out.add(pid)
+        return out
+
+
+def ej(p_cen, p_c17, p_b01, fac, mn, tr, cty, areas=None, water_health=None):
     """Open EJ Score per Census block group, for every county. Our own open formula, NOT EPA's EJScreen.
     Records within 1 mile of the block group's 2020 population center count fully, 1-3 miles half.
     All percentiles compare block groups within the same state. An ingredient with no records anywhere in
-    the state is 'not available' there, never a zero."""
+    the state is 'not available' there, never a zero. Drinking water: health-based violations (last 5 years) of the
+    community water systems whose service area contains the population center; a block group inside no mapped
+    service area (private wells, unmapped systems) has no drinking-water value, never a zero."""
+    water_health = water_health or {}
     cen = cenpop(p_cen)
     c17, b01 = acs_rows(p_c17, 'c17002'), acs_rows(p_b01, 'b01001')
     # Connecticut: 2020 centers use the old counties, ACS (2022 on) uses planning regions; match on tract + block group.
@@ -662,18 +786,23 @@ def ej(p_cen, p_c17, p_b01, fac, mn, tr, cty):
             d[k], d['n_' + k] = tot, n
             if k == 'sites':
                 d['n_high'] = nh
+        served = sorted(pid for pid in areas.containing(xy[0], xy[1]) if pid in water_health) if areas else []
+        d['water'] = float(sum(water_health[pid] for pid in served)) if served else None
+        d['n_water'], d['water_ids'] = len(served), ' '.join(served[:5]) or None
+        stats['water_matched'] += bool(served)
         bgs.append(d)
     by_state = defaultdict(list)
     for d in bgs:
         by_state[d['gid'][:2]].append(d)
     na_states = defaultdict(list)
     for st, ds in by_state.items():
-        for k in ('sites', 'tri', 'mines'):
-            if not any(d[k] for d in ds):
+        for k in ('sites', 'exceed', 'tri', 'mines', 'water'):
+            have = [d for d in ds if d[k] is not None]
+            if not any(d[k] for d in have):
                 na_states[k].append(st)
                 continue
-            f = pctile([d[k] for d in ds])
-            for d in ds:
+            f = pctile([d[k] for d in have])
+            for d in have:
                 d['p_' + k] = f(d[k])
         vs = [d for d in ds if 'vuln' in d]
         if vs:
@@ -695,9 +824,11 @@ def ej(p_cen, p_c17, p_b01, fac, mn, tr, cty):
             r1_(100 * d['low_income_pct']) if 'low_income_pct' in d else None, r1_(100 * d['age_pct']) if 'age_pct' in d else None,
             r1_(d['sites']), d['n_sites'], d['n_high'], round(d['tri']), d['n_tri'], r1_(d['mines']), d['n_mines'],
             d.get('p_sites'), d.get('p_tri'), d.get('p_mines'), d.get('p_vuln'), d.get('p_low_income'), d.get('p_age'),
-            d['score'], d['p_score']])
+            d['score'], d['p_score'],
+            r1_(d['exceed']), d['n_exceed'], d.get('p_exceed'), None if d['water'] is None else int(d['water']), d['n_water'], d['water_ids'], d.get('p_water')])
+    si = EJ_COLS.index('score')
     for rows in out.values():
-        rows.sort(key=lambda x: (x[19] is None, -(x[19] or 0)))
+        rows.sort(key=lambda x: (x[si] is None, -(x[si] or 0)))
     stats.update({'block_groups': len(bgs), 'people': int(sum(d['pop'] for d in bgs)),
                   'not_available': {k: sorted(v) for k, v in na_states.items()}})
     return out, dict(stats)
@@ -752,17 +883,28 @@ def main(argv):
     except Exception as e:
         log('Census downloads failed (Open EJ Score left out this run):', repr(e))
     try:
+        p['cws_areas'], src['cws_areas'] = cws_areas_download(cache, 30)
+    except Exception as e:
+        log('Water service areas download failed (drinking water left out of the EJ score this run):', repr(e))
+    try:
         p['sdwa'], src['sdwa'] = download('sdwa', SOURCES['sdwa'][1], cache, max_age)
     except Exception as e:
         log('SDWA download failed (water systems left out this run):', repr(e))
 
     cty, by_name, st_fips = counties(p['gaz'])
-    wt, s_wt, water_health = water(p['sdwa'], cty, by_name) if 'sdwa' in p else ({}, {'error': 'not downloaded'}, {})
+    areas = None
+    if 'cws_areas' in p:
+        with open(p['cws_areas'], encoding='utf-8') as f:
+            areas = Areas(json.load(f)['features'])
+        log(f'Water service areas: {len(areas.parts):,} polygons')
+    wt, s_wt, water_health, cws = (water(p['sdwa'], cty, by_name, st_fips, areas.points() if areas else None) if 'sdwa' in p
+                                   else ({}, {'error': 'not downloaded'}, {}, set()))
     fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health)
     mn, ctl_c, op_c, s_mn = mines(p['msha_mines'], p['msha_history'], p['msha_viol'], cty, st_fips, by_name)
     tr, par_c, s_tr = tri(p['tri'], cty, by_name, frs_fips, st_fips)
     if 'acs_b01001' in p:
-        ejr, s_ej = ej(p['cenpop'], p['acs_c17002'], p['acs_b01001'], fac, mn, tr, cty)
+        ejr, s_ej = ej(p['cenpop'], p['acs_c17002'], p['acs_b01001'], fac, mn, tr, cty, areas,
+                       {pid: water_health.get(pid, 0) for pid in cws})      # a system with no violations on record counts 0
         s_ej['acs_years'] = f"{src['acs_c17002']['year'] - 4}-{src['acs_c17002']['year']}"
     else:
         ejr, s_ej = {}, {'error': 'Census files not downloaded'}
@@ -808,12 +950,12 @@ def main(argv):
             'flags': 'Flags are questions worth asking, with evidence, never accusations. Silence means problems on record with no response on record: warning letters and formal actions count as a response. Inspection flags only where there were problems to inspect (out of compliance 4+ of the last 12 quarters), and only for air, water-permit and hazardous-waste programs (EPA data does not reliably carry drinking-water site visits). High priority only while EPA still lists a violation, and for drinking-water-only sites only with a health-based violation.',
             'mines': 'Every mine MSHA lists. Citations: operator citations only, vacated citations excluded. Operators and controllers who are individuals (MSHA type PERSON, or a name with no company word) are shown only as named in MSHA records, labelled as individuals, and are not searchable.',
             'tri': 'Self-reported by the facility to EPA for the latest year available. Releases are legal unless they break a permit: amounts, not violations.',
-            'water': 'Active community water systems, placed in each county they serve (EPA SDWIS). Violations by distinct violation ID.',
+            'water': "Active community water systems, placed in each county they serve (EPA SDWIS). Where the county on record no longer exists (Connecticut's planning regions), placed by the system's mapped service area. Violations by distinct violation ID.",
             'location': 'loc_ok = 0 when a record\'s coordinates are far outside its county; such records are listed but not drawn on the map.',
             'county_from': 'c = the agency\'s county code, n = the agency\'s county name, l = estimated: the nearest county to the record\'s coordinates (within its state when known).',
             'penalties': 'Site penalties are ECHO\'s 5-year totals; one action can cover several sites. County totals count sites with the same amount and the same last formal-action date once (an estimate).',
             'joins': 'Official IDs only: FRS, MSHA mine ID, TRI ID, PWSID, county FIPS.',
-            'ej': "Open EJ Score: our own open formula, not EPA's EJScreen. One row per Census block group with residents. Records within 1 mile of the block group's 2020 population center count fully, 1 to 3 miles half: flagged EPA sites (high priority counts double), TRI pounds (latest year), MSHA citations (last 5 years). Vulnerability: share below twice the poverty line and share under 5 or over 64 (ACS 5-year estimates). Every percentile compares block groups in the same state. Score = weighted average of the available percentiles (weights in ej_weights); p_score = the score's percentile in the state. Drinking-water violations and discharges over permit limits are not available nationally yet: left out, never counted as zero."},
+            'ej': "Open EJ Score: our own open formula, not EPA's EJScreen. One row per Census block group with residents. Records within 1 mile of the block group's 2020 population center count fully, 1 to 3 miles half: flagged EPA sites (high priority counts double), discharge readings over permit limits (EPA ECHO, last 13 quarters), TRI pounds (latest year), MSHA citations (last 5 years). Drinking water: health-based violations in the last 5 years of the community water systems whose service area (EPA's national boundaries: state-provided where states publish them, EPA-modeled elsewhere) contains the population center; a block group inside no mapped service area has no drinking-water value. Vulnerability: share below twice the poverty line and share under 5 or over 64 (ACS 5-year estimates). Every percentile compares block groups in the same state. Score = weighted average of the available percentiles (weights in ej_weights); p_score = the score's percentile in the state. An ingredient with no value is left out of that block group's score, never counted as zero."},
     }
     write(os.path.join(out, 'meta.json'), meta)
     log(f'wrote {len(rows)} county files, {total / 1e6:.1f} MB; search {s_size / 1e6:.1f} MB; index {i_size / 1e6:.2f} MB')

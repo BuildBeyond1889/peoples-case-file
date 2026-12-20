@@ -19,10 +19,9 @@
 - **Silence flags v2.1:** a flag means no enforcement response on record inside the same 3-year window as the violations. "Warning letters only" is a separate, lower flag. High priority needs the violation to still be open. About 20,600 sites are high priority, down from 51,560 under v1. Logged in `site/records/corrections.json`.
 - **People:** MSHA operators and controllers who are individuals are labelled as such on their mine and kept out of search.
 
-- **Open EJ Score (national, Dec 19 2026):** all 240,160 block groups with residents (about 338M people), scored within their state. Distances are from the Census 2020 population center of each block group (records within 1 mile count fully, 1–3 miles half), because there are no national block-group shapes yet. Ingredients: problem sites, TRI, mine citations, vulnerability (ACS 2020–2024). Drinking water and discharges over limits are left out, not zeroed.
+- **Open EJ Score (national, Dec 19 2026):** all 240,160 block groups with residents (about 338M people), scored within their state. Distances are from the Census 2020 population center of each block group (records within 1 mile count fully, 1–3 miles half), because there are no national block-group shapes yet. All six ingredients (ACS 2020–2024 for vulnerability). Discharges over limits: ECHO's 13-quarter effluent exceedance count per permit holder. Drinking water: health-based violations (5 yrs) of the community systems whose EPA-mapped service area contains the population center: 194,536 block groups matched; the rest (private wells, unmapped) have no water value, never zero. Hawaii: no health-based violations on record, so not available there. Connecticut water systems are now placed by service area (543 systems; its county pages had listed none).
 
 **Not done yet:**
-- Drinking water and discharges over limits in the national EJ score (needs EPA's national water-system service areas and DMR bulk data).
 - Phase B (PMTiles pan-anywhere map).
 - Phase C (cross-state family pages, GLEIF bulk, USAspending/FEC bulk).
 - State adapters beyond KY/MI. **State registries are a background lookup only:** the 9 free bulk states, company names only, no officers, agents or addresses.

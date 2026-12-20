@@ -42,13 +42,19 @@ class NationalEJ(unittest.TestCase):
                 v = [0] * 49
                 v[0], v[2], v[19] = pop, u5, o64
                 f.write(f'1500000US{g}|' + '|'.join(map(str, v)) + '\n')
-        site = row(N.FAC_COLS, frs='1', lon=-83.0, lat=37.0 + 0.2 * MI, level=2, loc_ok=1)
+        site = row(N.FAC_COLS, frs='1', lon=-83.0, lat=37.0 + 0.2 * MI, level=2, loc_ok=1, exceed_13q=6)
         far_site = row(N.FAC_COLS, frs='2', lon=-90.0, lat=30.0, level=1, loc_ok=0)   # not drawn: not counted
         self.fac = {'21095': [site, None, far_site]}
         self.mn = {'21095': [row(N.MINE_COLS, id='m', lon=-83.0, lat=37.0, last5=10, loc_ok=1)]}
         self.tr = {}
         self.cty = {'21095': {}, '09110': {}}
-        self.out, self.stats = N.ej(cen, c17, b01, self.fac, self.mn, self.tr, self.cty)
+        sq = lambda x0, y0, x1, y1: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+        areas = N.Areas([
+            {'properties': {'PWSID': 'KY1'}, 'geometry': {'type': 'Polygon', 'coordinates': [sq(-83.1, 36.9, -82.9, 37.01)]}},
+            {'properties': {'PWSID': 'KY2'}, 'geometry': {'type': 'MultiPolygon', 'coordinates': [[sq(-83.1, 37.9, -82.9, 38.05)]]}},
+            {'properties': {'PWSID': 'OLD'}, 'geometry': {'type': 'Polygon', 'coordinates': [sq(-84, 36, -82, 39)]}},  # not an active system
+        ])
+        self.out, self.stats = N.ej(cen, c17, b01, self.fac, self.mn, self.tr, self.cty, areas, {'KY1': 3, 'KY2': 0})
         self.by = {r[0]: dict(zip(N.EJ_COLS, r)) for rows in self.out.values() for r in rows}
 
     def test_distance_weights(self):
@@ -56,6 +62,28 @@ class NationalEJ(unittest.TestCase):
         self.assertEqual(self.by['210950001002']['sites'], 1.0)   # 1-3 miles: half
         self.assertEqual(self.by['210950001003']['sites'], 0.0)
         self.assertEqual(self.by['210950001001']['n_high'], 1)
+
+    def test_discharges(self):
+        self.assertEqual(self.by['210950001001']['exceed'], 6.0)
+        self.assertEqual(self.by['210950001002']['exceed'], 3.0)
+        self.assertEqual(self.by['210950001001']['n_exceed'], 1)
+
+    def test_drinking_water(self):
+        a, b, c = (self.by[g] for g in ('210950001001', '210950001002', '210950001003'))
+        self.assertEqual((a['water'], a['water_ids'], a['n_water']), (3, 'KY1', 1))
+        self.assertIsNone(b['water'])                                # in no active system's area: no value, not zero
+        self.assertIsNone(b['p_water'])
+        self.assertEqual(c['water'], 0)                              # served, no violations: a real zero
+        self.assertGreater(a['p_water'], c['p_water'])
+        self.assertIsNone(self.by['091104001011']['p_water'])
+        self.assertEqual(self.stats['water_matched'], 2)
+
+    def test_polygon_holes(self):
+        sq = lambda x0, y0, x1, y1: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+        a = N.Areas([{'properties': {'PWSID': 'X'}, 'geometry': {'type': 'Polygon', 'coordinates': [sq(0, 0, 1, 1), sq(0.4, 0.4, 0.6, 0.6)]}}])
+        self.assertEqual(a.containing(0.2, 0.2), {'X'})
+        self.assertEqual(a.containing(0.5, 0.5), set())
+        self.assertEqual(a.containing(1.5, 0.5), set())
 
     def test_ranking_within_state(self):
         a, b, c = (self.by[g]['score'] for g in ('210950001001', '210950001002', '210950001003'))

@@ -154,8 +154,9 @@
     <ul>
       <li><b>Distance:</b> records within 1 mile of a neighborhood’s population center (from the 2020 Census) count fully, and records 1 to 3 miles away count half.</li>
       <li><b>Comparison:</b> every ingredient, records included, is compared with the other neighborhoods in the same state.</li>
-      <li><b>Ingredients:</b> four of the six: problem sites, toxic releases, mine citations and vulnerability. It uses the Balanced weights (3, 2, 2 and 3).</li>
-      <li><b>Not included yet:</b> drinking-water violations and discharges over permit limits. They are left out of the score, never counted as zero.</li>
+      <li><b>Ingredients:</b> all six, with the Balanced weights: problem sites 3, discharges over limits 3, toxic releases 2, mine citations 2, drinking water 3, vulnerability 3.</li>
+      <li><b>Discharges over limits:</b> EPA’s count of each permit’s readings over its limits in the last 13 quarters (from EPA’s national facility file), within 3 miles.</li>
+      <li><b>Drinking water:</b> health-based violations in the last 5 years of the water systems whose service area contains the neighborhood’s population center. Service areas come from EPA’s national map: drawn by the state where states publish them, estimated by EPA’s model elsewhere, so edges can be off. A neighborhood in no mapped service area (on private wells, say) has no drinking-water value; it is left out of that score, never counted as zero.</li>
       <li><b>Missing data:</b> where a state has no records of a kind (no mines, say), that ingredient is marked not available there.</li>
     </ul>
     <p>A neighborhood in the “top fifth” scores higher than at least 80% of neighborhoods in its state.</p>
@@ -237,7 +238,7 @@
 </main>
 <footer class="foot">Public records only · every fact links to its source · “linked to” never means “did this” · not legal advice · <a href="#how">How this works</a> · <a href="#corrections">Corrections</a> · <a href="#check">Spot check</a></footer>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="nat.js?v=9"></script>
+<script src="nat.js?v=11"></script>
 <script src="app.js?v=42"></script>
 </body>
 </html>
