@@ -1,0 +1,195 @@
+"""Phase C, step 1: company family pages for every state, built from the checked county files.
+
+    python collector/families.py <nat> --cache <cache>
+
+Writes <nat>/fam/<key>.json, one per company, and adds each key to search.json:
+  c-<MSHA controller id>   every mine the company controls now (all states), the operators running them, and the
+                           mines it controlled before (dates from MSHA's controller history)
+  o-<MSHA operator id>     every mine the company operates now, and who controls each
+  p-<slug>                 every toxic-release facility that reports this parent company (EPA's standardized parent
+                           name), with each facility's EPA compliance record and discharge readings over limits
+
+Only official IDs join records: MSHA IDs, and EPA's TRI-to-FRS link. No name guessing between kinds (a controller and a
+TRI parent with the same name are not merged here; that is the engine's job, with its matching rules).
+People: MSHA controllers/operators who are individuals get no page and are never searchable (same rule as search.json).
+"""
+import json, os, re, shutil, sys
+from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import national as N  # noqa: E402
+import privacy  # noqa: E402
+
+
+def real_id(v):
+    """An MSHA ID, not a placeholder such as '*No_LID'."""
+    return bool(v) and re.fullmatch(r'[A-Za-z0-9]+', str(v)) is not None
+
+
+def slug(name):
+    return re.sub(r'[^a-z0-9]+', '-', (name or '').lower()).strip('-')[:80]
+
+
+def history(path):
+    """Company controllers' past mines from MSHA's controller/operator history: {controller_id: [row, ...]}."""
+    out = defaultdict(list)
+    for r in N.zip_rows(path, lambda n: n.lower().endswith('.txt'), '|'):
+        if (r.get('CONTROLLER_TYPE') or '').upper() == 'PERSON' or not r.get('CONTROLLER_ID'):
+            continue
+        out[r['CONTROLLER_ID']].append(r)
+    return out
+
+
+def build(nat, cache):
+    meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
+    cols = meta['cols']
+    F, M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('fac', 'mines', 'tri'))
+    idx = {r[0]: r for r in json.load(open(os.path.join(nat, 'counties.json'), encoding='utf-8'))['rows']}
+    ctl, op, par = defaultdict(list), defaultdict(list), defaultdict(list)
+    names = {}
+    fac_by_frs = {}
+    mine_fips = {}
+    for f in sorted(idx):
+        d = json.load(open(os.path.join(nat, 'c', f + '.json'), encoding='utf-8'))
+        st = idx[f][2]
+        for x in d.get('fac') or []:
+            fac_by_frs.setdefault(x[F['frs']], (f, x))
+        for x in d.get('mines') or []:
+            mine_fips[x[M['id']]] = f
+            row = {'id': x[M['id']], 'name': x[M['name']], 'fips': f, 'state': st, 'kind': x[M['kind']], 'type': x[M['type']],
+                   'status': x[M['status']], 'operator': x[M['operator']], 'operator_id': x[M['operator_id']],
+                   'operator_person': 1 if x[M['operator_person']] else 0,
+                   'controller': None if x[M['controller_person']] else x[M['controller']],
+                   'controller_id': None if x[M['controller_person']] else x[M['controller_id']],
+                   'citations': x[M['citations']], 'sig_sub': x[M['sig_sub']], 'last5': x[M['last5']],
+                   'proposed': x[M['proposed']], 'paid': x[M['paid']], 'last_citation': x[M['last_citation']]}
+            if real_id(x[M['controller_id']]) and not x[M['controller_person']]:
+                ctl[x[M['controller_id']]].append(row)
+                names['c-' + x[M['controller_id']]] = x[M['controller']]
+            if real_id(x[M['operator_id']]) and not x[M['operator_person']]:
+                op[x[M['operator_id']]].append(row)
+                names['o-' + x[M['operator_id']]] = x[M['operator']]
+        for x in d.get('tri') or []:
+            if x[T['parent']]:
+                par[slug(x[T['parent']])].append((f, st, x))
+                names['p-' + slug(x[T['parent']])] = x[T['parent']]
+    hist = {}
+    p_hist = os.path.join(cache, 'ControllerOperatorHistory.zip')
+    if os.path.exists(p_hist):
+        hist = history(p_hist)
+    out_dir = os.path.join(nat, 'fam')
+    shutil.rmtree(out_dir, ignore_errors=True)       # no stale pages from an earlier run
+    os.makedirs(out_dir)
+    pick = lambda ks: {k: meta['sources'][k] for k in ks if k in meta['sources']}
+    src_m, src_p = pick(('msha_mines', 'msha_history', 'msha_viol')), pick(('tri', 'echo', 'npdes_eff'))
+    stats = defaultdict(int)
+
+    def mine_totals(rows):
+        return {'mines': len(rows), 'active': sum(1 for r in rows if r['status'] == 'Active'),
+                'states': sorted({r['state'] for r in rows}), 'counties': len({r['fips'] for r in rows}),
+                'citations': sum(r['citations'] or 0 for r in rows), 'sig_sub': sum(r['sig_sub'] or 0 for r in rows),
+                'last5': sum(r['last5'] or 0 for r in rows), 'proposed': sum(r['proposed'] or 0 for r in rows),
+                'paid': sum(r['paid'] or 0 for r in rows)}
+
+    def table(rows):
+        """[dict, ...] -> {'cols': [...], 'rows': [[...], ...]} (smaller files; the site turns rows back into objects)."""
+        if not rows:
+            return {'cols': [], 'rows': []}
+        c = list(rows[0])
+        return {'cols': c, 'rows': [[r.get(k) for k in c] for r in rows]}
+
+    sup, keys = privacy.load_suppressions(), set()
+
+    def write(key, obj):
+        """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
+        records), turn row lists into tables, write. A record-scope match on the page itself drops the page."""
+        if sup:
+            box = [obj]
+            for fname in ('county.json', 'family.json'):
+                for sid, c in privacy.apply_suppressions(box, fname, sup).items():
+                    stats['sup:' + sid] += c
+            if not box:
+                return
+        for k in ('mines', 'past', 'facilities'):
+            if k in obj:
+                obj[k] = table(obj[k])
+        with open(os.path.join(out_dir, key + '.json'), 'w', encoding='utf-8') as fh:
+            json.dump(obj, fh, separators=(',', ':'), ensure_ascii=False)
+        stats[key[0]] += 1
+        keys.add(key)
+
+    for cid, rows in ctl.items():
+        rows.sort(key=lambda r: (r['status'] != 'Active', -(r['citations'] or 0)))
+        now = {r['id'] for r in rows}
+        past = []
+        for h in hist.get(cid, []):
+            if h.get('MINE_ID') in now:
+                continue
+            past.append({'id': h.get('MINE_ID'), 'name': N.clean(h.get('MINE_NAME')), 'fips': mine_fips.get(h.get('MINE_ID')),
+                         'from': N.iso(h.get('CONTROLLER_START_DT')), 'to': N.iso(h.get('CONTROLLER_END_DT')),
+                         'operator': N.clean(h.get('OPERATOR_NAME')), 'operator_person': 1 if N.is_person(h.get('OPERATOR_NAME')) else 0,
+                         'status': h.get('MINE_STATUS') or None})
+        seen, past_u = set(), []
+        for p in sorted(past, key=lambda p: p['to'] or '', reverse=True):
+            if (p['id'], p['from']) not in seen:
+                seen.add((p['id'], p['from']))
+                past_u.append(p)
+        ops = defaultdict(int)
+        for r in rows:
+            if real_id(r['operator_id']) and not r['operator_person']:
+                ops[(r['operator_id'], r['operator'])] += 1
+        write('c-' + cid, {'kind': 'controller', 'id': cid, 'name': names['c-' + cid], 'as_of': meta['built'], 'sources': src_m,
+                           'totals': mine_totals(rows), 'mines': rows, 'past': past_u[:500], 'past_total': len(past_u),
+                           'operators': [{'id': k[0], 'name': k[1], 'mines': v} for k, v in sorted(ops.items(), key=lambda kv: -kv[1])]})
+    for oid, rows in op.items():
+        if len(rows) < 2:                 # a one-mine operator: that mine's card and county page already say everything
+            stats['o_single'] += 1
+            continue
+        rows.sort(key=lambda r: (r['status'] != 'Active', -(r['citations'] or 0)))
+        write('o-' + oid, {'kind': 'operator', 'id': oid, 'name': names['o-' + oid], 'as_of': meta['built'], 'sources': src_m,
+                           'totals': mine_totals(rows), 'mines': rows})
+    for pid, items in par.items():
+        facs = []
+        for f, st, x in items:
+            site = fac_by_frs.get(x[T['frs']]) if x[T['frs']] else None
+            sx = site[1] if site else None
+            facs.append({'tri': x[T['tri']], 'frs': x[T['frs']], 'name': x[T['name']], 'fips': f, 'state': st, 'city': x[T['city']],
+                         'year': x[T['year']], 'lbs': x[T['lbs']], 'carcinogen_lbs': x[T['carcinogen_lbs']], 'pfas': x[T['pfas']],
+                         'chemicals': x[T['chemicals']], 'foreign_parent': x[T['foreign_parent']],
+                         'epa': None if not sx else {'level': sx[F['level']], 'flags': [fl if isinstance(fl, str) else fl for fl in (sx[F['flags']] or [])],
+                                                     'qtrs_nc': sx[F['qtrs_nc']], 'formal_5y': sx[F['formal_5y']],
+                                                     'penalties_5y': sx[F['penalties_5y']], 'status': sx[F['status']],
+                                                     'readings_over_limits': sum(e['exceedances'] for e in (sx[F['dmr']] or [])) if 'dmr' in F else None}})
+        facs.sort(key=lambda r: -(r['lbs'] or 0))
+        ep = [r['epa'] for r in facs if r['epa']]
+        tot = {'facilities': len(facs), 'states': sorted({r['state'] for r in facs}), 'counties': len({r['fips'] for r in facs}),
+               'lbs': sum(r['lbs'] or 0 for r in facs), 'carcinogen_lbs': sum(r['carcinogen_lbs'] or 0 for r in facs),
+               'pfas_facilities': sum(1 for r in facs if r['pfas']), 'epa_linked': len(ep),
+               'flagged': sum(1 for x in ep if x['level']), 'high': sum(1 for x in ep if x['level'] == 2),
+               'readings_over_limits': sum(x['readings_over_limits'] or 0 for x in ep),
+               'foreign_parents': sorted({r['foreign_parent'] for r in facs if r['foreign_parent']})}
+        write('p-' + pid, {'kind': 'parent', 'id': pid, 'name': names['p-' + pid], 'as_of': meta['built'], 'sources': src_p,
+                           'totals': tot, 'facilities': facs})
+    # search.json: point each company row at its page
+    sp = os.path.join(nat, 'search.json')
+    s = json.load(open(sp, encoding='utf-8'))
+    if 'page' not in s['cols']:
+        s['cols'].append('page')
+    pi = s['cols'].index('page')
+    for r in s['rows']:
+        key = {'controller': 'c-' + str(r[1]), 'operator': 'o-' + str(r[1]), 'parent': 'p-' + slug(r[2])}.get(r[0])
+        r[pi:] = [key if key in keys else None]
+    with open(sp, 'w', encoding='utf-8') as fh:
+        json.dump(s, fh, separators=(',', ':'), ensure_ascii=False)
+    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine_no_page': stats['o_single'],
+                        'parents': stats['p'], 'built': meta['built'],
+                        'suppressions_applied': {k[4:]: v for k, v in stats.items() if k.startswith('sup:')}}
+    with open(os.path.join(nat, 'meta.json'), 'w', encoding='utf-8') as fh:
+        json.dump(meta, fh, separators=(',', ':'), ensure_ascii=False)
+    N.log('Family pages:', meta['families'])
+    return meta['families']
+
+
+if __name__ == '__main__':
+    a = sys.argv
+    build(a[1], a[a.index('--cache') + 1] if '--cache' in a else os.path.join(a[1], '..', 'nat-cache'))

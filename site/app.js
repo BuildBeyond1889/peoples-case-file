@@ -1669,8 +1669,12 @@ Everything below is what the site showed, built only from public records. “Lin
     const onTree = h === 'tree' || h.startsWith('tree/') || h.startsWith('co/');
     const onReq = h === 'requests' || h.startsWith('requests/');
     const onHow = h === 'how' || h.startsWith('how-'), onCorr = h === 'corrections', onCheck = h === 'check';
-    const onCounty = h.startsWith('county/');
+    const onCounty = h.startsWith('county/') || h.startsWith('company/');
     document.body.classList.toggle('on-county', onCounty);
+    if (onCounty && h.startsWith('company/')) {
+      document.body.classList.remove('on-home', 'on-family', 'on-tree', 'on-req', 'on-how', 'on-corr', 'on-check');
+      window.scrollTo(0, 0); await ready; window.NAT.renderCompany(decodeURIComponent(h.split('/')[1] || ''), $('countyPage')); return;
+    }
     if (onCounty) {
       document.body.classList.remove('on-home', 'on-family', 'on-tree', 'on-req', 'on-how', 'on-corr', 'on-check');
       window.scrollTo(0, 0); await ready; window.NAT.renderCounty(h.split('/')[1].replace(/\D/g, ''), $('countyPage')); return;

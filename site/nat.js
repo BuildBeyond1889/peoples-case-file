@@ -69,7 +69,7 @@
     `<a href="${e(s.url)}" target="_blank" rel="noopener">${e(s.title)}</a>${s.year ? ' ' + e(s.year) : ''}, pulled ${e((s.pulled || '').slice(0, 10))}, SHA-256 ${e((s.sha256 || '').slice(0, 12))}…${s.raw_published ? '' : ' (raw file not published: it contains contact details)'}`).join(' · ')}. “Linked to” never means “did this.”</p>`;
   const ctlLine = (m) => m.controller ? (m.controller_person
     ? `<p class="muted-s">Listed controller in MSHA records: ${e(m.controller)} (individual, as named in MSHA records)</p>`
-    : `<p>Controlled by <b>${e(m.controller)}</b> <span class="muted-s">(MSHA controller ${e(m.controller_id || '')})</span></p>`) : '';
+    : `<p>Controlled by <b>${m.controller_id ? `<a href="#company/c-${e(m.controller_id)}">${e(m.controller)}</a>` : e(m.controller)}</b> <span class="muted-s">(MSHA controller ${e(m.controller_id || '')}${m.controller_id ? ' · every mine it controls, all states' : ''})</span></p>`) : '';
 
   // Discharge readings over limits (EPA ICIS-NPDES, last 3 years): same layout as the pilot's permit cards.
   const over = (v) => `${n(v)}% over`;
@@ -113,7 +113,7 @@
   function triCard(x, c) {
     T.show(`<p class="eyebrow">TOXIC RELEASE REPORTER · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
       <p class="muted-s">${e(x.city || '')} · TRI ID ${e(x.tri)}</p>
-      ${x.parent ? `<p>Parent company reported to EPA: <b>${e(x.parent)}</b></p>` : '<p class="muted-s">No parent company reported.</p>'}
+      ${x.parent ? `<p>Parent company reported to EPA: <b><a href="#company/p-${e(famSlug(x.parent))}">${e(x.parent)}</a></b> <span class="muted-s">· every facility reporting it, all states</span></p>` : '<p class="muted-s">No parent company reported.</p>'}
       ${x.foreign_parent ? `<p>Foreign parent reported: <b>${e(x.foreign_parent)}</b></p>` : ''}
       <div class="stats"><div class="stat"><span class="k">Released ${e(x.year)}</span><span class="v">${lbs(x.lbs)}</span><span class="s">${n(x.chemicals)} chemicals</span></div>
         <div class="stat"><span class="k">To air</span><span class="v">${lbs(x.air)}</span></div><div class="stat"><span class="k">To water</span><span class="v">${lbs(x.water)}</span></div>
@@ -339,6 +339,58 @@
     };
   };
 
+  // ------------------------------------------------------------ company family pages (Phase C) ----
+  const famSlug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  const famLink = (key, name) => `<a href="#company/${e(key)}">${e(name)}</a>`;
+  const rowsOf = (t) => (t && t.cols ? t.rows.map((r) => obj(t.cols, r)) : t || []);
+  const cplace = (f) => (byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '');
+  NAT.renderCompany = async (key, el) => {
+    await initReady;
+    el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading company…</p></div>';
+    let d;
+    if (!/^[cop]-[a-z0-9-]+$/i.test(key) || !(await NAT.load())) d = null;
+    else { try { d = await T.getJSON('nat/fam/' + key + '.json'); } catch (err) { d = null; } }
+    if (!d) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">Company not found</h1><p>No company page under that name. Try the search box.</p><p><a href="#">Home</a></p></div>'; return; }
+    const t = d.totals, states = (t.states || []).join(', ');
+    const mines = rowsOf(d.mines), past = rowsOf(d.past), facs = rowsOf(d.facilities);
+    const mineLi = (m) => `<li data-t="${e((m.name + ' ' + (m.operator || '') + ' ' + m.state).toLowerCase())}"><span><b>${e(m.name)}</b> <span class="muted-s">${e(m.kind || '')} · ${e(m.status || '')} · ${cplace(m.fips)} · MSHA ${e(m.id)}</span><br><span class="muted-s">${d.kind === 'controller' ? (m.operator ? `operated by ${m.operator_person ? e(m.operator) + ' (individual, as named in MSHA records)' : e(m.operator)}` : '') : (m.controller ? `controlled by ${famLink('c-' + m.controller_id, m.controller)}` : '')}</span></span><span class="count ${m.last5 ? 'hot' : ''}">${n(m.citations)} citations${m.last5 ? ` · ${n(m.last5)} in 5 yrs` : ''}</span></li>`;
+    const pastLi = (m) => `<li data-t="${e((m.name || '').toLowerCase())}"><span><b>${e(m.name || 'Mine ' + m.id)}</b> <span class="muted-s">MSHA ${e(m.id)}${m.fips ? ' · ' + cplace(m.fips) : ''}${m.status ? ' · ' + e(m.status) : ''}</span><br><span class="muted-s">controlled ${e(m.from || 'date unknown')} to ${e(m.to || 'date unknown')}${m.operator ? ` · operator then: ${e(m.operator)}${m.operator_person ? ' (individual, as named in MSHA records)' : ''}` : ''}</span></span></li>`;
+    const facLi = (x) => { const p = x.epa; return `<li data-t="${e((x.name + ' ' + (x.city || '') + ' ' + x.state).toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${e(x.city || '')} · ${cplace(x.fips)}${x.frs ? ' · FRS ' + e(x.frs) : ''}</span><br><span class="muted-s">${p ? `${p.level === 2 ? '<span class="hot">high-priority silence flag</span> · ' : p.level ? 'silence flag · ' : ''}out of compliance ${n(p.qtrs_nc)} of 12 quarters · ${n(p.formal_5y)} formal action${p.formal_5y === 1 ? '' : 's'}, ${usd(p.penalties_5y)} penalties (5 yrs)${p.readings_over_limits ? ` · <span class="hot">${n(p.readings_over_limits)} discharge readings over limits</span> (3 yrs)` : ''}` : 'no EPA compliance record linked by ID'}${x.pfas ? ' · reports PFAS' : ''}</span></span><span class="count">${lbs(x.lbs)}</span></li>`; };
+    let head, lede, strip, body;
+    if (d.kind === 'parent') {
+      head = 'PARENT COMPANY · AS REPORTED TO EPA (TOXICS RELEASE INVENTORY)';
+      lede = `${n(t.facilities)} facilit${t.facilities === 1 ? 'y' : 'ies'} in ${n((t.states || []).length)} state${(t.states || []).length === 1 ? '' : 's'} (${e(states)}) report ${e(d.name)} as their parent company. Together they reported ${lbs(t.lbs)} of toxic releases in ${e(meta.sources.tri.year)}, ${lbs(t.carcinogen_lbs)} of it carcinogens.${t.epa_linked ? ` Of the ${n(t.epa_linked)} with an EPA compliance record linked by ID, ${n(t.flagged)} ha${t.flagged === 1 ? 's' : 've'} silence flags (${n(t.high)} high priority)${t.readings_over_limits ? ` and they reported ${n(t.readings_over_limits)} discharge readings over their permit limits in the last 3 years` : ''}.` : ''}`;
+      strip = [[n(t.facilities), 'facilities'], [n((t.states || []).length), 'states'], [lbs(t.lbs), 'released, ' + e(meta.sources.tri.year)], [lbs(t.carcinogen_lbs), 'carcinogens'], [n(t.flagged), 'with silence flags'], [n(t.readings_over_limits), 'discharge readings over limits, 3 yrs']];
+      body = `${t.foreign_parents && t.foreign_parents.length ? `<p>Foreign parent reported by some facilities: <b>${t.foreign_parents.map(e).join(', ')}</b></p>` : ''}
+        <article><h2>Facilities (${n(facs.length)})</h2><p class="muted-s">Largest releases first. Parent company as each facility reported it to EPA (EPA’s standardized name); a facility can report a different parent next year.</p>${table(facs, '', facLi, 'cf-fac')}</article>`;
+    } else {
+      const isC = d.kind === 'controller';
+      head = isC ? `MINE CONTROLLER · MSHA ID ${e(d.id)}` : `MINE OPERATOR · MSHA ID ${e(d.id)}`;
+      lede = `MSHA lists ${e(d.name)} as the current ${isC ? 'controller' : 'operator'} of ${n(t.mines)} mine${t.mines === 1 ? '' : 's'} (${n(t.active)} active) in ${n((t.states || []).length)} state${(t.states || []).length === 1 ? '' : 's'} (${e(states)}) and ${n(t.counties)} counties. MSHA has issued those mines ${n(t.citations)} citations over the years (${n(t.sig_sub)} significant and substantial, ${n(t.last5)} in the last 5 years), with ${usd(t.proposed)} in proposed penalties and ${usd(t.paid)} paid. These totals are each mine’s whole record, including years under earlier ${isC ? 'controllers' : 'operators'}: they are linked to these mines, not all to this company.`;
+      strip = [[n(t.mines), 'mines now'], [n(t.active), 'active'], [n((t.states || []).length), 'states'], [n(t.citations), 'citations, all years'], [n(t.last5), 'citations, 5 yrs'], [usd(t.paid), 'penalties paid']];
+      body = `${isC && d.operators && d.operators.length ? `<article><h2>Operating companies (${n(d.operators.length)})</h2><p class="muted-s">The companies MSHA lists as running this controller’s mines now.</p><ul class="mines-list">${d.operators.map((o) => `<li><span>${o.mines > 1 ? famLink('o-' + o.id, o.name) : e(o.name)} <span class="muted-s">MSHA operator ${e(o.id)}</span></span><span class="count">${n(o.mines)} mine${o.mines === 1 ? '' : 's'}</span></li>`).join('')}</ul></article>` : ''}
+        <article><h2>Mines now (${n(mines.length)})</h2><p class="muted-s">Active first, then by citations.</p>${table(mines, '', mineLi, 'cf-mine')}</article>
+        ${isC && past.length ? `<article><h2>Mines it controlled before (${n(d.past_total)})</h2><p class="muted-s">From MSHA’s controller history, most recent first. Dates as MSHA records them; a blank date is unknown, not ongoing.</p>${table(past, '', pastLi, 'cf-past')}</article>` : ''}`;
+    }
+    el.innerHTML = `<div class="fp-wrap prose wide">
+      <div class="fp-crumb"><a href="#">Home</a> / <span>Company</span></div>
+      <header><p class="eyebrow">${head}</p><h1 class="serif">${e(d.name)}</h1><p class="lede2">${lede}</p></header>
+      <div class="statstrip">${strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>
+      ${body}
+      <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
+        <li>✓ ${d.kind === 'parent' ? 'Facilities that report this parent to EPA, with each one’s EPA compliance record and discharge readings (linked by EPA ID)' : 'Mines MSHA lists under this company, with citations and penalties (linked by MSHA ID)'}</li>
+        <li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines under the same company' : 'EPA sites and toxic releases of the same company'} (only official IDs join records here; matching by name comes next, with review), SEC filings and the global company register, federal contracts, campaign donations and lobbying</li></ul>
+        <p class="muted-s">A blank means “not collected”, never “clean”. “Linked to” never means “did this.”</p></article>
+      <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
+      ${srcLine(Object.keys(d.sources || {}))}
+    </div>`;
+    el.oninput = (ev) => { const tg = ev.target.closest('[data-filter]'); if (!tg) return; const v = tg.value.toLowerCase().trim(), ul = document.getElementById(tg.dataset.filter);
+      const rows = { 'cf-fac': [facs, facLi], 'cf-mine': [mines, mineLi], 'cf-past': [past, pastLi] }[tg.dataset.filter];
+      const tmp = document.createElement('ul'); tmp.innerHTML = rows[0].map(rows[1]).join('');
+      ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
+      const more = document.getElementById(tg.dataset.filter + '-more'); if (more) more.hidden = !!v; };
+  };
+
   // ------------------------------------------------------------ search ----
   NAT.search = async (q) => {
     if (!(await NAT.load())) return '';
@@ -354,6 +406,6 @@
     return `${cties.length ? `<details open><summary>Counties (${cties.length})</summary><ul class="mines-list">${cties.map((c) =>
       `<li><a class="rowlink" href="#county/${e(c.fips)}"><span>${e(place(c))}</span><span class="count">${n(c.epa)} EPA sites</span></a></li>`).join('')}</ul></details>` : ''}
       ${cos.length ? `<details open><summary>Companies, every county (${cos.length})</summary><ul class="mines-list">${cos.map((r) =>
-        `<li><span><b>${e(r[2])}</b> <span class="muted-s">${e(label[r[0]])} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}</span><br>${r[3].slice(0, 8).map((f) => byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '').join(' · ')}${r[3].length > 8 ? ' …' : ''}</span></li>`).join('')}</ul></details>` : ''}`;
+        `<li><span><b>${r[4] ? `<a href="#company/${e(r[4])}">${e(r[2])}</a>` : e(r[2])}</b> <span class="muted-s">${e(label[r[0]])} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}</span><br>${r[3].slice(0, 8).map((f) => byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '').join(' · ')}${r[3].length > 8 ? ' …' : ''}</span></li>`).join('')}</ul></details>` : ''}`;
   };
 })();

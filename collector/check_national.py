@@ -109,9 +109,20 @@ def check(nat, prev_meta=None, today=None):
                 hits['email' if EMAIL.search(row[2]) else 'phone'].append('search')
     except FileNotFoundError:
         probs.append('search.json missing')
+    fam = os.path.join(nat, 'fam')
+    if os.path.isdir(fam):            # company family pages (collector/families.py)
+        import national
+        for fn in sorted(os.listdir(fam)):
+            d = json.load(open(os.path.join(fam, fn), encoding='utf-8'))
+            if d.get('kind') in ('controller', 'operator') and national.is_person(d.get('name')):
+                probs.append(f'fam/{fn}: page for an MSHA name that looks like an individual')
+            for v in strings(d):
+                if EMAIL.search(v) or PHONE.search(v):
+                    hits['email' if EMAIL.search(v) else 'phone'].append('fam/' + fn)
+                    break
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith('fam/') else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:

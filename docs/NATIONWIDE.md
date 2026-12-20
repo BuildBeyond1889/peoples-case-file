@@ -26,6 +26,9 @@
 
 - **Discharge readings over limits (Dec 20 2026):** every water-permit site, from EPA's national ICIS-NPDES effluent-violation file (`npdes_eff_downloads.zip`, 3 GB; E90 rows, last 3 years, once per reported value): 433,818 readings at 31,212 permits, on 30,420 sites. Matches the pilot's per-permit ECHO effluent charts exactly (46 of 46 Harlan/Flint permits, same counts).
 
+- **Phase C, step 1: company family pages (Dec 20 2026):** `collector/families.py` runs after the national build and writes `nat/fam/<key>.json`: `c-<MSHA controller id>` (6,784: every mine now, all states, operating companies, past mines from the controller history), `o-<MSHA operator id>` (11,899 with 2+ mines; 29,267 one-mine operators get no page), `p-<slug>` (4,625 TRI parents: every reporting facility with its ECHO record and discharge readings, joined by FRS ID). Official IDs only; MSHA individuals get no page; privacy suppressions apply (`county.json` and `family.json` rules); `check_national` scans the pages. About 73 MB. Site route `#company/<key>`, linked from search, mine cards and TRI cards.
+  - Next: join the three kinds into one company with the engine's matching rules (GLEIF/SEC IDs first, name matches only as "strong" with corroboration, the rest for review), then USAspending, FEC and Senate LDA bulk files.
+
 **Not done yet:**
 - Phase C (cross-state family pages, GLEIF bulk, USAspending/FEC bulk).
 - State adapters beyond KY/MI. **State registries are a background lookup only:** the 9 free bulk states, company names only, no officers, agents or addresses.
