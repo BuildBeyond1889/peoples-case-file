@@ -67,11 +67,13 @@ def family_money(ms):
         out['fec'] = [{'id': p['id'], 'name': p['name'], 'url': p['url'],
                        'to_candidates': {cy: c['to_candidates'] for cy, c in p['cycles'].items()}} for p in pac.values()]
     if cl:
-        yrs = {}
+        # never added together: a company's own (in-house) spending report already includes what it pays outside firms
+        tot = {'in_house': {}, 'firms': {}}
         for c in cl.values():
+            t = tot['in_house' if c['in_house'] else 'firms']
             for y, v in c['years'].items():
-                yrs[y] = round(yrs.get(y, 0) + v['amt'], 2)
-        out['lda'] = {'clients': len(cl), 'years': yrs}
+                t[y] = round(t.get(y, 0) + v['amt'], 2)
+        out['lda'] = {'clients': len(cl), **tot}
     return out
 
 

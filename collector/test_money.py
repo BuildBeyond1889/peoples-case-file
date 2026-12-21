@@ -74,6 +74,22 @@ class MoneyLink(unittest.TestCase):
         self.assertEqual((y['amt'], y['reports'], y['under_5k']), (30000.0, 2, 1))
         self.assertEqual(out['c-1']['fec'][0]['cycles']['2026']['top'][0]['name'], 'DOE, JANE')
 
+    def test_lobbying_names_and_totals(self):
+        import families as F
+        self.assertEqual(L.registrant_name('JANE Q DOE'), L.UNNAMED)
+        for ok in ('SMITH & DOE', 'DOE STRATEGIES', 'DOE PARTNERS', 'DOE LAW PLLC'):
+            self.assertEqual(L.registrant_name(ok), ok)
+        base = [2025, 'first_quarter', '2025-04-01']
+        rows = [dict(zip(L.COLS, r)) for r in [
+            ['a', 'Q1', *base, 9, 'JANE Q DOE', 77, 'ACME COAL LLC', 'KY', 'KY', False, 20000.0, None, [], 'u1'],
+            ['b', 'Q1', *base, 8, 'ACME COAL LLC', 78, 'ACME COAL, LLC AND AFFILIATED CORPORATIONS', 'KY', 'KY', True, None, 90000.0, [], 'u2'],
+        ]]
+        out, _ = M.link(self.nodes, self.corp, self.groups, lda=M.lda_clients(rows))
+        self.assertEqual({c['id'] for c in out['c-1']['lda']}, {77, 78})     # the "and affiliated" filing is found
+        self.assertNotIn('JANE', str(out))
+        fam = F.family_money([out['c-1'], out['p-acme']])['lda']
+        self.assertEqual((fam['in_house'], fam['firms']), ({'2025': 90000.0}, {'2025': 20000.0}))  # not added together
+
     def test_fiscal_years(self):
         import datetime as dt
         self.assertEqual(M.fiscal_years(dt.date(2026, 12, 20)), [2025, 2026, 2027])

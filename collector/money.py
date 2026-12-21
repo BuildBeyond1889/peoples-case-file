@@ -17,6 +17,7 @@ Rules (the engine's, tpc-match-1.0, same as corporate.py):
     UEI as their parent are listed as such ("SAM.gov names it as parent"), never merged into the page.
   - No individuals: assistance to individuals, lobbyists' names, PAC treasurers and individual donors are not read.
 """
+import re
 import csv
 import gzip
 import io
@@ -42,6 +43,7 @@ LOANS = {'07', '08'}
 INSURANCE = {'09'}
 CONTACT = __import__('re').compile(r'(?i)@|\bPOC\b|CONTACT|E-?MAIL|PHONE|\bTEL\b|\(?\d{3}\)?[\s.-]\d{3}[.-]\d{4}|\b(?:MR|MS|MRS)\.')
 UA = {'User-Agent': 'peoples-case-file (public-records research)'}
+import lda as LDA  # noqa: E402
 
 
 def log(*a):
@@ -261,6 +263,10 @@ def fec_load(cache, cycles=(2024, 2026)):
 
 
 # -------------------------------------------------------------------- LDA ----
+# "Acme Inc. and affiliated corporations" is Acme Inc. filing for its group: matched as Acme Inc.
+AFFILIATES = re.compile(r'(?i)[\s,]*\b(?:and|&)\s+(?:its\s+)?(?:affiliate[sd]?|subsidiar(?:y|ies))\b[\w\s,.]*$')
+
+
 def lda_clients(rows):
     """Lobbying by client (LDA client IDs are per lobbying firm, so one company can have several)."""
     out = {}
@@ -282,7 +288,7 @@ def lda_clients(rows):
         if r['self']:
             e['in_house'] = True
         else:
-            e['firms'][r['registrant']] += amt or 0
+            e['firms'][LDA.registrant_name(r['registrant'])] += amt or 0
         if not e['latest'] or r['posted'] > e['latest'][0]:
             e['latest'] = (r['posted'], r['url'])
     for e in out.values():
@@ -410,7 +416,7 @@ def link(nodes, corp, groups, usas=None, fec=None, lda=None):
                 out[key]['fec'] = got
                 stats['fec'] += 1
     if lda:
-        idx = _index(lda.items(), lambda e: [e['name']], lambda e: [e['state'], e['ppb']])
+        idx = _index(lda.items(), lambda e: [AFFILIATES.sub('', e['name'] or '')], lambda e: [e['state'], e['ppb']])
         for key, hs in match(nodes, corp, idx, company_of).items():
             got = []
             for cid, k, st in hs:

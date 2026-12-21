@@ -440,7 +440,8 @@
     if (cl.size) {
       const iss = (meta && meta.lda_issues) || {};
       parts.push(`<h3>Federal lobbying (Lobbying Disclosure Act reports)</h3>
-        <p class="muted-s">What lobbying firms reported being paid by this company, or what it reported spending when it lobbies with its own staff (amounts rounded to $10,000; reports under $5,000 give no amount). Calendar years.</p>
+        <p class="muted-s">What lobbying firms reported being paid by this company, or what it reported spending when it lobbies with its own staff (amounts rounded to $10,000; reports under $5,000 give no amount). A company’s own figure already includes what it pays outside firms, so the two are not added together. Calendar years.</p>
+        <p class="muted-s"><b>This may not be all of it.</b> Only registrations with the same legal name and a matching state are shown. Reports filed under another name, by an affiliate, or from an office in another state (often Washington, DC) are not counted here.</p>
         ${[...cl.values()].map((c) => `<div class="mrec"><p><b>${ext(c.url, e(c.name))}</b> <span class="muted-s">${c.in_house ? 'lobbies in-house' : 'hires lobbying firms'} · ${e(c.state || c.ppb || '')}</span>${why(c.why)}</p>
           <p>${Object.entries(c.years).map(([y, v]) => `${e(y)}: ${v.amt ? big(v.amt) : 'no amount'} <span class="muted-s">(${n(v.reports)} report${v.reports === 1 ? '' : 's'}${v.under_5k ? `, ${n(v.under_5k)} under $5,000 or none given` : ''})</span>`).join(' · ')}</p>
           ${c.firms.length ? `<p class="muted-s">Firms: ${c.firms.map(([f, v]) => `${e(f)}${v ? ' (' + big(v) + ')' : ''}`).join(' · ')}</p>` : ''}
@@ -455,7 +456,8 @@
     const li = [];
     if (m.usas) li.push(`<li><span><b>Federal awards (USAspending):</b> ${n(m.usas.recipients)} registration${m.usas.recipients === 1 ? '' : 's'} · ${Object.entries(m.usas.fy).map(([y, v]) => `FY${e(y)} ${big(v.contracts + v.assistance)}`).join(' · ')}</span></li>`);
     for (const p of m.fec || []) li.push(`<li><span><b>PAC:</b> ${ext(p.url, e(p.name))} · gave candidates ${Object.entries(p.to_candidates).map(([cy, v]) => `${big(v)} (${e(cy)} cycle)`).join(', ')}</span></li>`);
-    if (m.lda) li.push(`<li><span><b>Lobbying:</b> ${Object.entries(m.lda.years).map(([y, v]) => `${e(y)} ${big(v)}`).join(' · ')} <span class="muted-s">(${n(m.lda.clients)} client registration${m.lda.clients === 1 ? '' : 's'})</span></span></li>`);
+    const ly = (t) => Object.entries(t || {}).sort().map(([y, v]) => `${e(y)} ${v ? big(v) : 'no amount'}`).join(' · ');
+    if (m.lda) li.push(`<li><span><b>Lobbying:</b> ${[ly(m.lda.in_house) && 'own reported spending ' + ly(m.lda.in_house), ly(m.lda.firms) && 'paid to outside firms ' + ly(m.lda.firms)].filter(Boolean).join('; ')} <span class="muted-s">(${n(m.lda.clients)} client registration${m.lda.clients === 1 ? '' : 's'}; own spending already includes outside firms; may not be all of it)</span></span></li>`);
     return `<article><h2>Money and influence across the family</h2><ul class="mines-list">${li.join('')}</ul><p class="muted-s">Each record counted once, from the company pages above; each page shows the details and why it matched.</p></article>`;
   }
   async function renderFamily(key, el, d) {

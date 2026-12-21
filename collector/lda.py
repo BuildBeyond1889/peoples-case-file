@@ -130,6 +130,18 @@ def _person(name):
     return national.is_person(name)
 
 
+# Some registrants are people filing under their own name. Firms are named on the site; people are not.
+FIRM_WORDS = re.compile(r"(?i)&|\b(pllc|p\.?c\.?|p\.?a\.?|law|legal|attorneys?|strateg\w*|consult\w*|advis\w*|advoca\w*|affairs|public|policy|polic\w*|"
+                        r"government\w*|relations|solutions|communications|associations?|council|institute|university|federation|counsel|"
+                        r"firm|office|network|alliance|society|foundation|league|coalition|center)\b")
+UNNAMED = 'name not shown (may be an individual; see the report)'
+_CONTACT = re.compile(r'\S+@\S+|\(?\d{3}\)?[\s.-]\d{3}[.-]\d{4}')
+
+
+def registrant_name(name):
+    return name if name and (FIRM_WORDS.search(name) or not _person(name)) else UNNAMED
+
+
 def prune(cache):
     """Rewrite the stored rows without clients that look like private individuals (we only match companies) and
     without duplicate copies of a filing. Run before the copy is uploaded."""
@@ -145,6 +157,9 @@ def prune(cache):
             if _person(r[8]):
                 dropped += 1
                 continue
+            r[8] = _CONTACT.sub('', r[8]).strip()
+            if not r[12]:
+                r[6] = registrant_name(r[6])
             rows[r[0]] = r
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
             for r in rows.values():
