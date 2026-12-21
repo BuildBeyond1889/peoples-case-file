@@ -21,6 +21,8 @@ import national as N  # noqa: E402
 import privacy  # noqa: E402
 import companies  # noqa: E402
 import corporate  # noqa: E402
+import money  # noqa: E402
+import lda as LDA  # noqa: E402
 
 
 def real_id(v):
@@ -42,7 +44,38 @@ def history(path):
     return out
 
 
-def build(nat, cache, sec_dir=None, gleif=None):
+def family_money(ms):
+    """Totals for a corporate family page, each record counted once (pages of one company can share a record)."""
+    ue, pac, cl = {}, {}, {}
+    for m in ms:
+        for r in (m.get('usas') or {}).get('recipients', []):
+            ue[r['uei']] = r
+        for p in m.get('fec') or []:
+            pac[p['id']] = p
+        for c in m.get('lda') or []:
+            cl[c['id']] = c
+    out = {}
+    if ue:
+        fy = {}
+        for r in ue.values():
+            for y, v in r['fy'].items():
+                t = fy.setdefault(y, {'contracts': 0, 'assistance': 0})
+                t['contracts'] = round(t['contracts'] + v['contracts'], 2)
+                t['assistance'] = round(t['assistance'] + v['assistance'], 2)
+        out['usas'] = {'recipients': len(ue), 'fy': fy}
+    if pac:
+        out['fec'] = [{'id': p['id'], 'name': p['name'], 'url': p['url'],
+                       'to_candidates': {cy: c['to_candidates'] for cy, c in p['cycles'].items()}} for p in pac.values()]
+    if cl:
+        yrs = {}
+        for c in cl.values():
+            for y, v in c['years'].items():
+                yrs[y] = round(yrs.get(y, 0) + v['amt'], 2)
+        out['lda'] = {'clients': len(cl), 'years': yrs}
+    return out
+
+
+def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
     meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
     cols = meta['cols']
     F, M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('fac', 'mines', 'tri'))
@@ -131,6 +164,17 @@ def build(nat, cache, sec_dir=None, gleif=None):
                                      'note': f"{sm.get('companies')} companies, built by home/sec_national.py (sec-data branch)"}
     if gleif:
         meta['sources'].update(gleif.get('meta', {}))
+    # Phase C step 4: federal awards (USAspending), company PACs (FEC), lobbying (LDA)
+    money_in = money_in or {}
+    mon, mstats = money.link(nodes, corp, groups, money_in.get('usas'), money_in.get('fec'), money_in.get('lda'))
+    for v in mon.values():             # a sole proprietorship under a person's name is never listed as a SAM.gov child
+        u = v.get('usas')
+        if u and u['sam_children']:
+            u['sam_children'] = [r for r in u['sam_children'] if not N.is_person(r['name'])]
+    meta['sources'].update(money_in.get('meta', {}))
+    MKEYS = [k for k in ('usas', 'fec', 'lda') if k in meta['sources']]
+    if money_in.get('lda_issues'):
+        meta['lda_issues'] = money_in['lda_issues']
     ref = lambda k: {'key': k, 'name': names[k], 'kind': companies.KIND[k[0]]}
 
     def write(key, obj):
@@ -152,6 +196,9 @@ def build(nat, cache, sec_dir=None, gleif=None):
             obj['corporate'] = c
             obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'})
             stats['corp'] += 1
+        if key in mon:
+            obj['money'] = mon[key]
+            obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in MKEYS})
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -228,10 +275,13 @@ def build(nat, cache, sec_dir=None, gleif=None):
                for k in f['members'] if k in keys]
         if len(mem) < 2:
             continue
+        fobj = {'kind': 'family', 'id': fid, 'name': f['name'], 'lei': f['lei'], 'cik': f['cik'], 'as_of': meta['built'],
+                'members': mem, 'sources': {k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k in ['sec_ex'] + MKEYS}}
+        fm = family_money([mon.get(m['key']) or {} for m in mem])
+        if fm:
+            fobj['money'] = fm
         with open(os.path.join(out_dir, 'f-' + fid + '.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'kind': 'family', 'id': fid, 'name': f['name'], 'lei': f['lei'], 'cik': f['cik'], 'as_of': meta['built'],
-                       'members': mem, 'sources': {k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'}},
-                      fh, separators=(',', ':'), ensure_ascii=False)
+            json.dump(fobj, fh, separators=(',', ':'), ensure_ascii=False)
         stats['f'] += 1
         fam_rows.append(['family', fid, f['name'], sorted(set().union(*(kfips.get(m['key'], set()) for m in mem))), 'f-' + fid, None, None])
     # search.json: point each company row at its page
@@ -255,6 +305,7 @@ def build(nat, cache, sec_dir=None, gleif=None):
                         'with_lei': sum(1 for v in corp.values() if 'lei' in v), 'with_sec': sum(1 for v in corp.values() if 'sec' in v),
                         'with_sec_mine_exhibit': sum(1 for v in corp.values() if 'sec_reports' in v),
                         'with_sec_subsidiary_listing': sum(1 for v in corp.values() if 'sec_parent_lists' in v),
+                        'with_federal_awards': mstats.get('usas', 0), 'with_pac': mstats.get('fec', 0), 'with_lobbying': mstats.get('lda', 0),
                         'joined_pages': stats['joined'], 'companies_joined': len({g['lead'] for g in groups.values()}),
                         'pages_with_possible_matches': len(maybe), 'join_rule': companies.ALGO,
                         'suppressions_applied': {k[4:]: v for k, v in stats.items() if k.startswith('sup:')}}
@@ -262,6 +313,43 @@ def build(nat, cache, sec_dir=None, gleif=None):
         json.dump(meta, fh, separators=(',', ':'), ensure_ascii=False)
     N.log('Family pages:', meta['families'])
     return meta['families']
+
+
+def load_money(cache):
+    """Each source on its own: one being down never blocks the others (and its section is then left out)."""
+    import datetime as dt
+    out, src = {}, {}
+    try:
+        u = money.usas_load(cache)
+        out['usas'] = u
+        src['usas'] = {'title': 'USAspending.gov award data archive: federal contracts and assistance by fiscal year (prime transactions)',
+                       'url': 'https://www.usaspending.gov/download_center/award_data_archive', 'raw_published': False,
+                       'pulled': max(v['meta']['updated_date'] for v in u.values()),
+                       'files': sorted(v['meta']['file_name'] for v in u.values()),
+                       'note': 'net obligations per federal fiscal year (Oct-Sep); assistance to individuals not read'}
+    except Exception as e:
+        N.log('USAspending not available:', repr(e))
+    try:
+        f = money.fec_load(cache)
+        out['fec'] = f
+        src['fec'] = {'title': 'FEC bulk data: committee master, PAC summaries, committee contributions to candidates',
+                      'url': 'https://www.fec.gov/data/browse-data/?tab=bulk-data', 'raw_published': True,
+                      'pulled': dt.date.today().isoformat(), 'files': sorted(x for p in f['files'].values() for x in p.values())}
+    except Exception as e:
+        N.log('FEC not available:', repr(e))
+    y = dt.date.today().year
+    years = [y - 2, y - 1, y]
+    if LDA.complete(cache, years):
+        rows = LDA.load(cache, years)
+        out['lda'] = money.lda_clients(rows)
+        src['lda'] = {'title': 'Lobbying Disclosure Act reports (LD-2), lda.gov API', 'url': 'https://lda.gov/api/', 'raw_published': True,
+                      'pulled': max(r['posted'] for r in rows), 'years': years,
+                      'note': 'quarterly reports with activity; an amendment replaces the report it amends; lobbyists\u2019 names not read'}
+    else:
+        N.log('LDA: the three-year pull is not complete yet; lobbying left out this run')
+    out['meta'] = src
+    out['lda_issues'] = LDA.issue_names() if 'lda' in out else {}
+    return out
 
 
 if __name__ == '__main__':
@@ -274,4 +362,5 @@ if __name__ == '__main__':
             gl = dict(paths, meta=gm)
         except Exception as e:                   # GLEIF down: build without it, say so
             N.log('GLEIF not available:', repr(e))
-    build(a[1], cache, a[a.index('--sec') + 1] if '--sec' in a else None, gl)
+    mi = load_money(cache) if '--money' in a else None
+    build(a[1], cache, a[a.index('--sec') + 1] if '--sec' in a else None, gl, mi)

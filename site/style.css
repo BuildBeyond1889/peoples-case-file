@@ -301,3 +301,9 @@ body.on-county #navMap,body.on-county #navHome{background:none;color:var(--muted
 .qstrip .q{height:14px;border-radius:2px;background:#2b3440}
 .qstrip .q-ok{background:#3c5a4a}.qstrip .q-v{background:#c9875f}.qstrip .q-s{background:#EE7D67}.qstrip .q-u{background:#4A525E;opacity:.6}
 .qlegend{display:flex;justify-content:space-between;font-size:.72rem;opacity:.7;margin-top:2px}
+/* money and influence (company pages) */
+.money h3{margin:22px 0 6px;font-size:1.05rem}
+.mrec{border-top:1px solid var(--line,#ddd);padding:10px 0}
+.mtab{border-collapse:collapse;width:100%;font-size:.92rem;margin:6px 0}
+.mtab th,.mtab td{text-align:left;padding:4px 8px 4px 0;vertical-align:top;border-bottom:1px solid var(--line,#eee)}
+.mtab th{font-weight:600;color:var(--muted,#555)}

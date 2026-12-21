@@ -400,6 +400,64 @@
       <ul class="mines-list">${li.join('')}</ul>
       <p class="muted-s">A parent or subsidiary is a separate company, responsible for its own records: “linked to” never means “did this”. Matches use the same legal name plus a fact that ties them, and only when one company qualifies.</p></article>`;
   }
+  // ------------------------------------------------------------ money: awards, PAC, lobbying (Phase C step 4) ----
+  const big = (x) => { const a = Math.abs(x || 0), sg = x < 0 ? '−' : '';
+    return sg + (a >= 1e9 ? '$' + (a / 1e9).toFixed(2).replace(/\.?0+$/, '') + ' billion' : a >= 1e6 ? '$' + (a / 1e6).toFixed(1).replace(/\.0$/, '') + ' million' : usd(a)); };
+  const ext = (u, t) => u ? `<a href="${e(u)}" target="_blank" rel="noopener">${t}</a>` : t;
+  const PARTY = { DEM: 'Democrats', REP: 'Republicans', IND: 'independents', LIB: 'Libertarians', other: 'other or unlisted' };
+  const OFFICE = { H: 'House', S: 'Senate', P: 'President' };
+  function moneyHtml(list) {
+    const ue = new Map(), kids = new Map(), pac = new Map(), cl = new Map();
+    for (const m of list) { if (!m) continue;
+      for (const r of (m.usas || {}).recipients || []) ue.set(r.uei, r);
+      for (const r of (m.usas || {}).sam_children || []) kids.set(r.uei, r);
+      for (const p of m.fec || []) pac.set(p.id, p);
+      for (const c of m.lda || []) cl.set(c.id, c); }
+    for (const k of ue.keys()) kids.delete(k);
+    if (!ue.size && !pac.size && !cl.size) return '';
+    const why = (w) => `<br><span class="muted-s">matched because: ${w.map(e).join(' · ')}</span>`;
+    const fyRows = (r) => Object.entries(r.fy).map(([y, v]) => `<tr><td>FY${e(y)}</td><td>${v.contract_awards ? `${big(v.contracts)} <span class="muted-s">(${n(v.contract_awards)} award${v.contract_awards === 1 ? '' : 's'})</span>` : '—'}</td><td>${v.assistance_awards ? `${big(v.assistance)} <span class="muted-s">(${n(v.assistance_awards)} award${v.assistance_awards === 1 ? '' : 's'})</span>` : '—'}${v.loan_face ? `<br><span class="muted-s">loans: ${big(v.loan_face)} face value</span>` : ''}</td></tr>`).join('');
+    const parts = [];
+    if (ue.size) {
+      const kidList = [...kids.values()], ktot = (r) => Object.values(r.fy).reduce((a, v) => a + v.contracts + v.assistance, 0);
+      parts.push(`<h3>Federal contracts, grants and loans (USAspending)</h3>
+        <p class="muted-s">Net money the government obligated to this company in each federal fiscal year (October to September); a negative figure means money taken back. Each year’s file as USAspending last published it (${e((meta && meta.sources && meta.sources.usas && meta.sources.usas.pulled) || '')}).</p>
+        ${[...ue.values()].map((r) => `<div class="mrec"><p><b>${e(r.name)}</b> <span class="muted-s">UEI ${e(r.uei)} · ${e(r.state || '')}</span>${why(r.why)}</p>
+          <table class="mtab"><thead><tr><th></th><th>Contracts</th><th>Grants, loans and other assistance</th></tr></thead><tbody>${fyRows(r)}</tbody></table>
+          ${r.agencies.length ? `<p class="muted-s">Mostly from: ${r.agencies.map(([a, v]) => `${e(a)} (${big(v)})`).join(' · ')}</p>` : ''}
+          ${r.top.length ? `<p class="muted-s">Largest awards: ${r.top.map((t) => `${ext(t.url, big(t.amt))} ${e(t.agency || '')}${t.what ? ': ' + e(t.what.toLowerCase()) : ''}`).join(' · ')}</p>` : ''}</div>`).join('')}
+        ${kidList.length ? `<details><summary>${n(kidList.length)}${kidList.length >= 20 ? '+' : ''} other recipients name it as their parent in SAM.gov</summary><ul class="mines-list">${kidList.map((r) => `<li><span>${e(r.name)} <span class="muted-s">UEI ${e(r.uei)} · ${e(r.state || '')}</span></span><span class="count">${big(ktot(r))}</span></li>`).join('')}</ul>
+          <p class="muted-s">Separate companies, each responsible for its own records; the parent link is what they gave SAM.gov, the government’s registry of contractors.</p></details>` : ''}`);
+    }
+    if (pac.size) {
+      parts.push(`<h3>The company’s political action committee (FEC)</h3>
+        <p class="muted-s">A corporate PAC raises voluntary contributions from the company’s employees and shareholders; federal law bars the company itself from giving to candidates. Two-year election cycles.</p>
+        ${[...pac.values()].map((p) => `<div class="mrec"><p><b>${ext(p.url, e(p.name))}</b> <span class="muted-s">FEC ${e(p.id)} · ${e(p.state || '')} · connected organization as filed: ${e(p.connected)}</span>${why(p.why)}</p>
+          <ul class="mines-list">${Object.entries(p.cycles).map(([cy, c]) => `<li><span><b>${e(cy)} cycle</b> <span class="muted-s">${c.through ? 'through ' + e(c.through) : ''}</span><br>
+            ${c.receipts != null ? `raised ${big(c.receipts)} · spent ${big(c.disbursed)} · ` : ''}gave ${big(c.to_candidates)} directly to candidates${Object.keys(c.by_party || {}).length ? ` (${Object.entries(c.by_party).map(([k, v]) => `${big(v)} to ${e(PARTY[k] || k)}`).join(', ')})` : ''}
+            ${c.top.length ? `<br><span class="muted-s">largest: ${c.top.map((t) => `${ext(t.url, e(t.name ? title(t.name) : t.id))}${t.party ? ' (' + e(t.party[0]) + (t.office ? ', ' + e(OFFICE[t.office] || t.office) : '') + (t.state ? ' ' + e(t.state) : '') + ')' : ''} ${big(t.amt)}`).join(' · ')}</span>` : ''}</span></li>`).join('')}</ul></div>`).join('')}`);
+    }
+    if (cl.size) {
+      const iss = (meta && meta.lda_issues) || {};
+      parts.push(`<h3>Federal lobbying (Lobbying Disclosure Act reports)</h3>
+        <p class="muted-s">What lobbying firms reported being paid by this company, or what it reported spending when it lobbies with its own staff (amounts rounded to $10,000; reports under $5,000 give no amount). Calendar years.</p>
+        ${[...cl.values()].map((c) => `<div class="mrec"><p><b>${ext(c.url, e(c.name))}</b> <span class="muted-s">${c.in_house ? 'lobbies in-house' : 'hires lobbying firms'} · ${e(c.state || c.ppb || '')}</span>${why(c.why)}</p>
+          <p>${Object.entries(c.years).map(([y, v]) => `${e(y)}: ${v.amt ? big(v.amt) : 'no amount'} <span class="muted-s">(${n(v.reports)} report${v.reports === 1 ? '' : 's'}${v.under_5k ? `, ${n(v.under_5k)} under $5,000 or none given` : ''})</span>`).join(' · ')}</p>
+          ${c.firms.length ? `<p class="muted-s">Firms: ${c.firms.map(([f, v]) => `${e(f)}${v ? ' (' + big(v) + ')' : ''}`).join(' · ')}</p>` : ''}
+          ${c.issues.length ? `<p class="muted-s">Issues reported: ${c.issues.map((k) => e(iss[k] || k)).join(' · ')}</p>` : ''}
+          ${c.latest ? `<p class="muted-s">${ext(c.latest, 'Latest report ↗')}</p>` : ''}</div>`).join('')}`);
+    }
+    return `<article class="money"><h2>Money and influence: federal awards, PAC, lobbying</h2>${parts.join('')}
+      <p class="muted-s">Each record is tied to this page by the same legal name plus the record placing the company in a state where it has records, and only when it fits one company. All amounts are as the government publishes them. Money is not wrongdoing: these are public records of who is paid and who pays to be heard.</p></article>`;
+  }
+  function familyMoneyHtml(m) {
+    if (!m) return '';
+    const li = [];
+    if (m.usas) li.push(`<li><span><b>Federal awards (USAspending):</b> ${n(m.usas.recipients)} registration${m.usas.recipients === 1 ? '' : 's'} · ${Object.entries(m.usas.fy).map(([y, v]) => `FY${e(y)} ${big(v.contracts + v.assistance)}`).join(' · ')}</span></li>`);
+    for (const p of m.fec || []) li.push(`<li><span><b>PAC:</b> ${ext(p.url, e(p.name))} · gave candidates ${Object.entries(p.to_candidates).map(([cy, v]) => `${big(v)} (${e(cy)} cycle)`).join(', ')}</span></li>`);
+    if (m.lda) li.push(`<li><span><b>Lobbying:</b> ${Object.entries(m.lda.years).map(([y, v]) => `${e(y)} ${big(v)}`).join(' · ')} <span class="muted-s">(${n(m.lda.clients)} client registration${m.lda.clients === 1 ? '' : 's'})</span></span></li>`);
+    return `<article><h2>Money and influence across the family</h2><ul class="mines-list">${li.join('')}</ul><p class="muted-s">Each record counted once, from the company pages above; each page shows the details and why it matched.</p></article>`;
+  }
   async function renderFamily(key, el, d) {
     el.innerHTML = `<div class="fp-wrap prose wide">
       <div class="fp-crumb"><a href="#">Home</a> / <span>Corporate family</span></div>
@@ -408,6 +466,7 @@
       <div class="btns">${d.lei ? `<a class="btn" href="https://search.gleif.org/#/record/${e(d.lei)}" target="_blank" rel="noopener">GLEIF record ↗</a>` : ''}${d.cik ? `<a class="btn" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${e(d.cik)}" target="_blank" rel="noopener">SEC filings ↗</a>` : ''}</div>
       <article><h2>Companies in this family (${n(d.members.length)})</h2><ul class="mines-list">${d.members.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">tied through ${m.via.map(e).join(' and ')}${m.lei ? ' · LEI ' + e(m.lei) : ''}${m.sec ? ' · CIK ' + e(m.sec) : ''}</span></span></li>`).join('')}</ul>
       <p class="muted-s">Each company page says exactly why it is tied here. A parent and its subsidiaries are separate companies, each responsible for its own records.</p></article>
+      ${familyMoneyHtml(d.money)}
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine(Object.keys(d.sources || {}))}
     </div>`;
@@ -435,10 +494,11 @@
       ${joined}
       ${ps.map((p, i) => one ? p.body : `<section id="${e('cp-' + parts[i].kind[0] + '-' + parts[i].id)}" class="cpart"><p class="eyebrow" style="margin-top:28px">${p.head}</p><h2 class="serif">${e(parts[i].name)}</h2><p>${p.lede}</p>
         <div class="statstrip">${p.strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>${p.body}</section>`).join('')}
+      ${moneyHtml(parts.map((x) => x.money))}
       ${parts.map(maybeHtml).join('')}
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         ${ps.map((p) => `<li>✓ ${p.cover}</li>`).join('')}
-        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li><li>✗ Not yet joined: federal contracts, campaign donations and lobbying${one ? `, and ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company` : ''}</li></ul>
+        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li><li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>${one ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>
         <p class="muted-s">A blank means “not collected”, never “clean”. “Linked to” never means “did this.”</p></article>
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine([...new Set(parts.flatMap((x) => Object.keys(x.sources || {})))])}

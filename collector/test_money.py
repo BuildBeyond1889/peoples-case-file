@@ -1,0 +1,84 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import money as M  # noqa: E402
+import lda as L  # noqa: E402
+
+
+def usas_row(name, state, amt, parent=None, parent_uei=None):
+    return [name, parent, parent_uei, state, amt, 2, 0, [['Department of Energy', amt]], [[amt, 'https://x/award', 'DOE', 'work', 'A1']]]
+
+
+class MoneyLink(unittest.TestCase):
+    def setUp(self):
+        self.nodes = {
+            'c-1': {'names': {'Acme Coal LLC'}, 'states': {'KY'}},
+            'p-acme': {'names': {'ACME COAL LLC'}, 'states': {'KY'}},          # joined with c-1
+            'c-2': {'names': {'Twin Mining Inc'}, 'states': {'WV'}},
+            'c-3': {'names': {'Twin Mining Inc'}, 'states': {'WV'}},          # a different company, same name and state
+            'c-4': {'names': {'Delta Corp'}, 'states': {'PA'}},
+        }
+        self.groups = {'c-1': {'lead': 'c-1'}, 'p-acme': {'lead': 'c-1'}}
+        self.usas = {(2025, 'contracts'): {'meta': {}, 'rec': {
+            'U1': usas_row('ACME COAL, LLC', 'KY', 1000.0),
+            'U2': usas_row('ACME COAL LLC', 'OH', 50.0),                       # wrong state: not tied
+            'U3': usas_row('TWIN MINING INC', 'WV', 10.0),                     # fits two companies: dropped
+            'U4': usas_row('ACME SUB INC', 'TN', 70.0, 'ACME COAL LLC', 'U1'),  # SAM child
+            'U5': usas_row('ACME COAL LLC', 'KY', 5.0),                        # a second registration, same name+state
+            'U6': usas_row('DELTA CORPORATION', 'DE', 9.0),                    # state only from SEC (incorporated DE)
+        }}}
+        self.corp = {'c-4': {'sec': {'inc': 'DE', 'hq': 'PITTSBURGH, PA'}}}
+
+    def test_usas(self):
+        out, st = M.link(self.nodes, self.corp, self.groups, usas=self.usas)
+        got = {k: sorted(r['uei'] for r in v['usas']['recipients']) for k, v in out.items()}
+        self.assertEqual(got['c-1'], ['U1', 'U5'])
+        self.assertEqual(got['p-acme'], ['U1', 'U5'])          # same company: allowed on both pages
+        self.assertNotIn('c-2', got)
+        self.assertNotIn('c-3', got)
+        self.assertEqual(got['c-4'], ['U6'])
+        kids = [r['uei'] for r in out['c-1']['usas']['sam_children']]
+        self.assertEqual(kids, ['U4'])
+        self.assertIn("same legal name ('acme coal llc')", out['c-1']['usas']['recipients'][0]['why'])
+
+    def test_contact_details_dropped(self):
+        self.usas[(2025, 'contracts')]['rec']['U1'][8] = [[1000.0, 'https://x', 'DOE', 'PARTS. POC: J DOE EMAIL: j@x.gov', 'A1']]
+        out, _ = M.link(self.nodes, self.corp, self.groups, usas=self.usas)
+        top = [t for r in out['c-1']['usas']['recipients'] for t in r['top']]
+        self.assertTrue(top and all(t['what'] is None or '@' not in t['what'] for t in top))
+
+    def test_fec_and_lda(self):
+        fec = {'pacs': {'C1': {'id': 'C1', 'name': 'ACME COAL PAC', 'connected': 'ACME COAL LLC', 'state': 'KY',
+                               'cycles': {'2026': {'receipts': 10.0, 'disbursed': 5.0, 'through': None, 'to_candidates': 4.0,
+                                                   'by_party': {'REP': 4.0}, 'top': [['H1', 4.0]]}}},
+                        'C2': {'id': 'C2', 'name': 'DELTA PAC', 'connected': 'DELTA CORP', 'state': 'NY', 'cycles': {}}},
+               'cands': {'H1': ['DOE, JANE', 'REP', 'H', 'KY', '05']}}
+        rows = [dict(zip(L.COLS, r)) for r in [
+            ['a', 'Q1', 2025, 'first_quarter', '2025-04-01', 9, 'FIRM LLP', 77, 'ACME COAL LLC', 'KY', 'KY', False, 20000.0, None, ['ENG'], 'u1'],
+            ['b', '1A', 2025, 'first_quarter', '2025-05-01', 9, 'FIRM LLP', 77, 'ACME COAL LLC', 'KY', 'KY', False, 30000.0, None, ['ENV'], 'u2'],
+            ['c', 'Q2', 2025, 'second_quarter', '2025-07-01', 9, 'FIRM LLP', 77, 'ACME COAL LLC', 'KY', 'KY', False, None, None, [], 'u3'],
+        ]]
+        # load() keeps the amendment over the report it amends
+        best = {}
+        for r in rows:
+            k = (r['reg_id'], r['client_id'], r['year'], r['period'])
+            if k not in best or r['posted'] > best[k]['posted']:
+                best[k] = r
+        cl = M.lda_clients(list(best.values()))
+        out, st = M.link(self.nodes, self.corp, self.groups, fec=fec, lda=cl)
+        self.assertEqual([p['id'] for p in out['c-1']['fec']], ['C1'])
+        self.assertNotIn('fec', out.get('c-4', {}))           # PAC in NY, company tied to PA/DE: not tied
+        y = out['c-1']['lda'][0]['years']['2025']
+        self.assertEqual((y['amt'], y['reports'], y['under_5k']), (30000.0, 2, 1))
+        self.assertEqual(out['c-1']['fec'][0]['cycles']['2026']['top'][0]['name'], 'DOE, JANE')
+
+    def test_fiscal_years(self):
+        import datetime as dt
+        self.assertEqual(M.fiscal_years(dt.date(2026, 12, 20)), [2025, 2026, 2027])
+        self.assertEqual(M.fiscal_years(dt.date(2026, 9, 30)), [2024, 2025, 2026])
+
+
+if __name__ == '__main__':
+    unittest.main()
