@@ -101,12 +101,17 @@ jobs:
           if gh release download nat-data -p nat-latest.tar.gz -p nat-latest.tar.gz.sha256 2>/dev/null && sha256sum -c nat-latest.tar.gz.sha256; then
             tar -xzf nat-latest.tar.gz -C site && rm nat-latest.tar.gz*
             python collector/check_national.py site/nat
+            python collector/pack_nat.py site/nat   # last step: gzip the county, company and search files (Pages allows 1 GB)
             echo "National layer: $(python -c "import json;print(json.load(open('site/nat/meta.json'))['built'])")" >> "$GITHUB_STEP_SUMMARY"
           else echo "no national layer yet" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Apply privacy rules to everything published (registered agents, suppressions.json)
         run: |
           python collector/privacy.py apply site/data site/sec
           python collector/privacy.py check site/data site/sec
+      - name: Site size (GitHub Pages limit is 1 GB)
+        run: |
+          MB=$(du -sm --apparent-size site | cut -f1); echo "Site size: $MB MB of 1000" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$MB" -gt 800 ]; then echo "::warning title=Site size::The site is $MB MB; GitHub Pages allows 1 GB"; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

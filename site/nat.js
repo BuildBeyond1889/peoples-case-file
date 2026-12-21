@@ -21,8 +21,25 @@
     .then(([m, c]) => { meta = m; idx = c.rows.map((r) => obj(c.cols, r)); for (const x of idx) byFips[x.fips] = x; return true; }))
     .catch(() => false));
 
+  // County, company and search files are published gzipped (collector/pack_nat.py; meta.gz says so) and unpacked here.
+  // The other name is tried too: a page opened before a deploy still holds the old meta.
+  let tooOld = false;
+  async function natJSON(path) {
+    let last;
+    for (const gz of meta && meta.gz ? [true, false] : [false, true]) {
+      const r = await fetch(path + (gz ? '.gz' : ''), { cache: 'no-cache' });
+      if (!r.ok) { last = new Error(path + ' ' + r.status); if (r.status === 404) continue; throw last; }
+      const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, Math.min(2, b.byteLength));
+      if (h[0] !== 0x1f || h[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(b));     // plain, or already unpacked by the browser
+      if (typeof DecompressionStream === 'undefined') { tooOld = true; throw new Error('this browser cannot unpack the data files'); }
+      return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+    }
+    throw last;
+  }
+  const OLD = '<div class="fp-wrap prose"><h1 class="serif">This browser is too old for this page</h1><p>County and company files need a browser from 2023 or later (Chrome or Edge 80, Safari 16.4, Firefox 113). Please update it and try again.</p></div>';
+
   function county(f) {
-    if (!cache.has(f)) cache.set(f, T.getJSON('nat/c/' + f + '.json').then((d) => {
+    if (!cache.has(f)) cache.set(f, natJSON('nat/c/' + f + '.json').then((d) => {
       d.fac = d.fac.map((r) => obj(meta.cols.fac, r)); d.mines = d.mines.map((r) => obj(meta.cols.mines, r));
       d.tri = d.tri.map((r) => obj(meta.cols.tri, r)); d.water = d.water.map((r) => obj(meta.cols.water, r));
       d.ej = meta.cols.ej && d.ej ? d.ej.map((r) => obj(meta.cols.ej, r)) : [];
@@ -295,7 +312,7 @@
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading county…</p></div>';
     if (!(await NAT.load()) || !byFips[f]) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">County not found</h1><p>No national data for that county yet.</p><p><a href="#">Home</a></p></div>'; return; }
     const c = byFips[f]; let d;
-    try { d = await county(f); } catch (err) { el.innerHTML = '<div class="fp-wrap prose"><p class="flag">This county’s file didn’t load. Try again.</p></div>'; return; }
+    try { d = await county(f); } catch (err) { el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><p class="flag">This county’s file didn’t load. Try again.</p></div>'; return; }
     const k = d.counts, flagged = d.fac.filter((x) => x.level > 0);
     const facRow = (x) => `<li data-t="${e((x.name + ' ' + (x.city || '')).toLowerCase())}"><button type="button" data-nf="${e(x.frs)}"><span>${e(x.name)} <span class="muted-s">${e(x.city || '')}${x.active ? '' : ' · inactive'}</span></span><span class="count ${x.level === 2 ? 'hot' : ''}">${x.level ? (x.level === 2 ? 'high' : 'flag') : x.penalties_5y ? usd(x.penalties_5y) : x.qtrs_nc ? n(x.qtrs_nc) + ' qtrs' : ''}</span></button></li>`;
     const mineRow = (x) => `<li data-t="${e((x.name + ' ' + (x.operator || '')).toLowerCase())}"><button type="button" data-nm="${e(x.id)}"><span>${e(x.name)} <span class="muted-s">${e(x.operator || '')}${x.operator_person ? ' (individual, as named in MSHA records)' : ''} · ${e(x.status || '')}</span></span><span class="count">${n(x.citations)} citations</span></button></li>`;
@@ -473,13 +490,13 @@
       ${srcLine(Object.keys(d.sources || {}))}
     </div>`;
   }
-  const famGet = async (k) => { try { return await T.getJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
+  const famGet = async (k) => { try { return await natJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
   const maybeHtml = (d) => d.maybe && d.maybe.length ? `<article><h2>Possibly the same company, not joined (${n(d.maybe.length)})</h2><p class="muted-s">Same or nearly the same name, but nothing in the records confirms it, so these stay separate until checked. Never treat these as the same company.</p><ul class="mines-list">${d.maybe.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">${m.why.map(e).join(' · ')}</span></span></li>`).join('')}</ul></article>` : '';
   NAT.renderCompany = async (key, el) => {
     await initReady;
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading company…</p></div>';
     let d = /^[copf]-[a-z0-9-]+$/i.test(key) && (await NAT.load()) ? await famGet(key) : null;
-    if (!d) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">Company not found</h1><p>No company page under that name. Try the search box.</p><p><a href="#">Home</a></p></div>'; return; }
+    if (!d) { el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><h1 class="serif">Company not found</h1><p>No company page under that name. Try the search box.</p><p><a href="#">Home</a></p></div>'; return; }
     if (d.kind === 'family') { renderFamily(key, el, d); return; }
     if (d.company && d.company.lead !== key) { location.replace('#company/' + d.company.lead); return; }
     const parts = [d];
@@ -520,7 +537,7 @@
     const st = (v.match(/\b([a-z]{2})$/) || [])[1];
     const cties = idx.filter((c) => { const nm = c.name.toLowerCase().replace(/\b(county|parish|borough|census area|municipality)\b/g, '').trim();
       const w = st ? words.replace(/\s[a-z]{2}$/, '').trim() : words; return w && nm.startsWith(w) && (!st || c.state.toLowerCase() === st); }).slice(0, 12);
-    if (!searchRows) { try { const s = await T.getJSON('nat/search.json'); searchRows = s.rows; } catch (err) { searchRows = []; } }
+    if (!searchRows) { try { const s = await natJSON('nat/search.json'); searchRows = s.rows; } catch (err) { searchRows = []; } }
     const seen = new Set();
     const cos = v.length < 3 ? [] : searchRows.filter((r) => (r[2] || '').toLowerCase().includes(v)).sort((a, b) => b[3].length - a[3].length)
       .filter((r) => !r[4] || !r[5] || (seen.has(r[5]) ? false : seen.add(r[5]))).slice(0, 15);
