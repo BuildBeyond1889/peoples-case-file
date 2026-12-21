@@ -90,6 +90,23 @@ class MoneyLink(unittest.TestCase):
         fam = F.family_money([out['c-1'], out['p-acme']])['lda']
         self.assertEqual((fam['in_house'], fam['firms']), ({'2025': 90000.0}, {'2025': 20000.0}))  # not added together
 
+    def test_stored_copy_has_no_names_or_contacts(self):
+        import json
+        import tempfile
+        base = [2025, 'first_quarter', '2025-04-01']
+        rows = [['a', 'Q1', *base, 9, 'JANE Q DOE', 77, 'ACME COAL LLC 555-555-0100', 'KY', 'KY', False, 20000.0, None, [], 'u1'],
+                ['b', 'Q1', *base, 8, 'ACME', 78, 'ACME COAL LLC', 'KY', 'KY', True, None, 9.0, [], 'u2'],
+                ['c', 'Q1', *base, 7, 'DOE STRATEGIES', 79, 'JOHN DOE', 'KY', 'KY', False, 9.0, None, [], 'u3']]
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, 'lda'))
+            p = os.path.join(t, 'lda', 'filings-2025.jsonl')
+            with open(p, 'w', encoding='utf-8') as fh:
+                fh.writelines(json.dumps(r) + '\n' for r in rows)
+            self.assertEqual(L.prune(t), 1)
+            with open(p, encoding='utf-8') as fh:
+                got = [dict(zip(L.COLS, json.loads(x))) for x in fh]
+        self.assertEqual([(g['registrant'], g['client']) for g in got], [(L.UNNAMED, 'ACME COAL LLC'), ('ACME', 'ACME COAL LLC')])
+
     def test_fiscal_years(self):
         import datetime as dt
         self.assertEqual(M.fiscal_years(dt.date(2026, 12, 20)), [2025, 2026, 2027])

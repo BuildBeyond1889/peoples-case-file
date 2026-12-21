@@ -158,7 +158,7 @@ def prune(cache):
                 dropped += 1
                 continue
             r[8] = _CONTACT.sub('', r[8]).strip()
-            if not r[12]:
+            if not r[COLS.index('self')]:
                 r[6] = registrant_name(r[6])
             rows[r[0]] = r
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
