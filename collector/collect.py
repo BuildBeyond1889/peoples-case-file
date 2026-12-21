@@ -56,18 +56,33 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+# A host that keeps failing after all its retries (an outage, e.g. ECHO answering 502 for hours) is skipped for the
+# rest of the run, so one dead service can't run the build past its time limit. Callers already keep the last good data.
+DOWN_AFTER = 3
+_host_fails = {}
+
+
 def fetch(url, params=None, headers=None, timeout=300):
     if params:
         url = url + '?' + urllib.parse.urlencode(params)
+    host = urllib.parse.urlparse(url).netloc
+    if _host_fails.get(host, 0) >= DOWN_AFTER:
+        raise urllib.error.HTTPError(url, 503, f'{host} skipped for the rest of this run (failing repeatedly)', None, None)
     req = urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
     for attempt in range(5):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 body = r.read()
+            _host_fails[host] = 0
             break
         except urllib.error.HTTPError as e:
             # "Too many requests" / temporarily unavailable: wait as asked (capped), then try again
-            if e.code not in (429, 502, 503, 504) or attempt == 4:
+            if e.code not in (429, 502, 503, 504):
+                raise
+            if attempt == 4:
+                _host_fails[host] = _host_fails.get(host, 0) + 1
+                if _host_fails[host] == DOWN_AFTER:
+                    log(f'  {host} failed {DOWN_AFTER} times in a row; skipping it for the rest of this run (previous data kept)')
                 raise
             wait = min(int(e.headers.get('Retry-After') or 0) or 30 * (attempt + 1), 180)
             log(f'  {e.code} from {urllib.parse.urlparse(url).netloc}; retrying in {wait}s')
@@ -1394,6 +1409,7 @@ def courtlistener(name, token):
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = json.loads(r.read())
             time.sleep(4)          # stay well under CourtListener's search rate limit
+            _host_fails[host] = 0
             break
         except urllib.error.HTTPError as e:
             if e.code == 429:      # rate limited: wait (honour Retry-After) and try again

@@ -137,4 +137,4 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.redeploy
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run build.yml --ref main
+        run: gh workflow run build.yml --ref main -f mode=site   # only the national files changed; don't depend on EPA being up
