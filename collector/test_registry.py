@@ -64,10 +64,27 @@ class Registry(unittest.TestCase):
         self.assertEqual([R.place(x) for x in ('DE', 'Delaware', 'Ireland', 'FC', 'ON', 'United States', '', None)],
                          ['US-DE', 'US-DE', 'IE', None, None, None, None, None])
 
+    def test_connecticut_home_needs_its_columns_to_agree(self):
+        def h(cit, place='', state='', country=''):
+            return R.ct_home({'citizenship': cit, 'formation_place': place, 'state_or_territory_formation': state, 'country_formation': country})
+        self.assertEqual([h('Domestic'), h('Domestic', 'CT', 'Connecticut', 'United States'), h('Foreign', 'DELAWARE', 'DE', 'USA'),
+                          h('Foreign', '', 'NY'), h('Foreign', '', '', 'Canada')], ['US-CT', 'US-CT', 'US-DE', 'US-NY', 'CA'])
+        self.assertEqual([h('Domestic', 'NY', 'Connecticut'), h('Foreign', 'DE', 'NY'), h('Foreign', 'CT'), h('Foreign'), h('', 'DE', 'DE'),
+                          h('Foreign', '', 'DE', 'Canada'), h('Foreign', '', '', 'Georgia')], [None] * 7)
+
+    def test_connecticut_file_loads(self):
+        p = os.path.join(self.d.name, 'ct.csv.gz')
+        with gzip.open(p, 'wt', encoding='utf-8') as f:
+            f.write(','.join(R.columns('CT')) + '\n0115328,ALPHA COAL LLC,LLC,Active,1981-03-09T00:00:00.000,DE,Foreign,DE,United States\n')
+        idx = {'CT': R.load('CT', p, {'alpha coal llc'})}
+        out, _ = R.link({'c-1': page('Alpha Coal LLC', ('CT',)), 'c-2': page('Alpha Coal LLC')}, idx)
+        self.assertEqual(list(out), ['c-1'])
+        self.assertEqual((out['c-1'][0]['home'], out['c-1'][0]['since'], out['c-1'][0]['number']), ('US-DE', '1981-03-09', '0115328'))
+
     def test_only_public_facts_are_requested(self):
-        for r in R.REG.values():
-            for c in filter(None, r['cols']):
-                self.assertNotRegex(c, r'agent|address|first|last|associated|representative|city|zip')
+        for st in R.REG:
+            for c in R.columns(st):
+                self.assertNotRegex(c, r'agent|address|first|last|associated|representative|city|zip|mail|phone|owned|gender|race')
         self.assertNotIn('address', self.idx['CO']['alpha coal llc'][0]['url'])
 
 

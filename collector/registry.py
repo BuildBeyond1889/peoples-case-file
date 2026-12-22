@@ -1,10 +1,12 @@
 """State business registers: where a company was formed, and that it is registered in a state where it operates.
 
-Two registers whose open data is public domain (docs/NATIONWIDE.md, docs/DATA-SOURCES.md):
+Three registers whose open data is public domain (docs/NATIONWIDE.md, docs/DATA-SOURCES.md):
   Colorado  data.colorado.gov 4ykn-tg5h  (tagged Public Domain)
   Oregon    data.oregon.gov  tckn-sxa6   (public domain by ORS 276A.368(3); active registrations only)
+  Connecticut data.ct.gov    n7gp-d28j   (tagged Public Domain; its full table has e-mails, addresses and owner surveys)
 
-Only six facts are ever requested: number, name, type, status, register date, place of formation. Never agents,
+Only six facts are ever requested: number, name, type, status, register date, place of formation (Connecticut keeps the
+last one in four columns: in-state or not, place, state, country; if they contradict each other the home state is unknown). Never agents,
 officers, representatives or addresses, so no person's details reach this machine, the archive or the site.
 
 Rule (the engine's, tpc-match-1.0): same legal name with its legal form (LLC is not Inc) AND the company has a mine that
@@ -38,7 +40,17 @@ REG = {
            'cols': ('registry_number', 'business_name', 'entity_type', None, 'registry_date', 'jurisdiction'),
            'where': "entity_type like 'DOMESTIC%' or entity_type like 'FOREIGN%' or entity_type='COOPERATIVE'",
            'count': 'count(distinct registry_number)', 'min': 300000, 'group': True, 'licence': 'Public domain (ORS 276A.368)'},
+    'CT': {'title': 'Connecticut Secretary of the State: Business Registry (active registrations; no agents, e-mails or addresses requested)',
+           'page': 'https://data.ct.gov/d/n7gp-d28j', 'api': 'https://data.ct.gov/resource/n7gp-d28j',
+           'cols': ('accountnumber', 'name', 'business_type', 'status', 'date_registration', 'state_or_territory_formation'),
+           'also': ('citizenship', 'formation_place', 'country_formation'),
+           'where': "status='Active'", 'count': 'count(*)', 'min': 350000, 'licence': 'Public Domain'},
 }
+
+
+def columns(st):
+    """Every column asked for, and no other."""
+    return [c for c in REG[st]['cols'] + REG[st].get('also', ()) if c]
 
 
 def _get(url, params, timeout):
@@ -47,12 +59,12 @@ def _get(url, params, timeout):
 
 
 def download(st, cache, max_age_days=3):
-    """The register's six columns as registry_<st>.csv.gz. Checked against the portal's own count: a cut-off file is
+    """The register's few columns (columns()) as registry_<st>.csv.gz. Checked against the portal's own count: a cut-off file is
     refused, never used. Returns (path, source record)."""
     r = REG[st]
     p = os.path.join(cache, f'registry_{st.lower()}.csv.gz')
     if not (os.path.exists(p) and time.time() - os.path.getmtime(p) < max_age_days * 86400):
-        cols = ','.join(c for c in r['cols'] if c)
+        cols = ','.join(columns(st))
         want = int(list(json.load(_get(r['api'] + '.json', {'$select': r['count'], '$where': r['where']}, 120))[0].values())[0])
         q = {'$select': cols, '$where': r['where'], '$limit': 9000000}
         if r.get('group'):                       # one row per registration, not one per associated name
@@ -89,7 +101,7 @@ def load(st, path, wanted):
             d = (x[since] or '')[:10]
             out[k].append({'state': st, 'number': x[num], 'name': x[name].strip(), 'type': x[typ],
                            'status': x[status] if status else 'Active', 'since': d if re.fullmatch(r'\d{4}-\d{2}-\d{2}', d) else None,
-                           'home': place(x[home]), 'url': record_url(st, x[num])})
+                           'home': ct_home(x) if st == 'CT' else place(x[home]), 'url': record_url(st, x[num])})
     return out
 
 
@@ -99,10 +111,23 @@ def place(v):
     return j if j and (j[:3] == 'US-' and j[3:] in EN.US or j != 'US' and j in EN.COUNTRY.values() and len(v.strip()) > 2) else None
 
 
+def ct_home(x):
+    """Connecticut's home state: 'Domestic' means formed there. Any two readable answers that differ -> None."""
+    said = {place(x['state_or_territory_formation']), place(x['formation_place'])} - {None}
+    c = place(x['country_formation'])
+    if c and c[:3] != 'US-':                     # a country column naming 'Georgia' is not the US state
+        said.add(c)
+    if x['citizenship'] == 'Domestic':
+        said.add('US-CT')
+    elif x['citizenship'] != 'Foreign' or 'US-CT' in said:
+        return None
+    return said.pop() if len(said) == 1 else None
+
+
 def record_url(st, number):
     """The official record, asking the portal only for the facts we show (its full row also has people's addresses)."""
     r = REG[st]
-    return r['api'] + '.json?' + urllib.parse.urlencode({'$select': ','.join(c for c in r['cols'] if c), r['cols'][0]: number, '$limit': 1}, safe='$,')
+    return r['api'] + '.json?' + urllib.parse.urlencode({'$select': ','.join(columns(st)), r['cols'][0]: number, '$limit': 1}, safe='$,')
 
 
 def keys_of(names):

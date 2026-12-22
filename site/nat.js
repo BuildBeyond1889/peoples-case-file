@@ -471,14 +471,16 @@
   const placeName = (j) => { if (!j) return '';
     const us = /^US-(.+)$/.exec(j); if (us) return STATES[us[1]] || us[1];
     try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(j) || j; } catch { return j; } };
-  // State business registers (collector/registry.py): where the company was formed.
+  // State business registers (collector/registry.py): where the company was formed. Names only the registers this build really read.
+  const regStates = () => Object.keys((meta && meta.sources) || {}).filter((k) => /^reg_[a-z]{2}$/.test(k)).map((k) => STATES[k.slice(4).toUpperCase()]).filter(Boolean).sort();
+  const andList = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   function regHtml(list) {
     const R = [...new Map(list.flatMap((p) => p.registry || []).map((r) => [r.state + r.number, r])).values()]; if (!R.length) return '';
     const home = R[0].home, homeName = placeName(home);
     return `<article><h2>Where it was formed: ${e(homeName)}</h2>
       <ul class="mines-list">${R.map((r) => `<li><span><b>${e(STATES[r.state] || r.state)} business register:</b> <a href="${e(r.url)}" target="_blank" rel="noopener">${e(r.name)}</a> <span class="muted-s">No. ${e(r.number)} · ${e((r.status || '').toLowerCase())}${r.since ? ` · on the register since ${e(r.since)}` : ''}</span><br>${r.home === 'US-' + r.state ? `Formed in ${e(homeName)}.` : `Formed in ${e(homeName)}, registered to do business in ${e(STATES[r.state] || r.state)}.`}<br><span class="muted-s">matched because: ${r.why.map(e).join(' · ')}</span></span></li>`).join('')}</ul>
       ${home === 'US-DE' ? '<p class="muted-s">Delaware does not publish who owns a company formed there. Forming a company in Delaware is legal and common, and is not a sign of wrongdoing.</p>' : ''}
-      <p class="muted-s">We check two state registers so far, Colorado and Oregon, and only current registrations. No record from another state means we haven’t looked there. Company names can repeat: if this isn’t the same company, <a href="#corrections">tell us</a>.</p></article>`;
+      <p class="muted-s">So far we check only these state registers: ${e(andList(regStates()))}, and only current registrations. No record from another state means we haven’t looked there. Company names can repeat: if this isn’t the same company, <a href="#corrections">tell us</a>.</p></article>`;
   }
   function corpHtml(d) {
     const c = d.corporate; if (!c) return '';
@@ -626,7 +628,7 @@
       ${parts.map(maybeHtml).join('')}
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         ${ps.map((p) => `<li>✓ ${p.cover}</li>`).join('')}
-        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li>${meta && meta.sources && (meta.sources.reg_co || meta.sources.reg_or) ? `<li>${parts.some((x) => x.registry) ? '✓ State business registers, Colorado and Oregon only: where the company was formed' : '✗ State business registers: no clear match in the two we check (Colorado and Oregon)'}</li>` : ''}<li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>${one ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>
+        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li>${regStates().length ? `<li>${parts.some((x) => x.registry) ? `✓ State business registers (${e(andList(regStates()))} only): where the company was formed` : `✗ State business registers: no clear match in the ones we check (${e(andList(regStates()))})`}</li>` : ''}<li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>${one ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>
         <p class="muted-s">A blank means “not collected”, never “clean”. “Linked to” never means “did this.”</p></article>
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine([...new Set(parts.flatMap((x) => Object.keys(x.sources || {})))])}

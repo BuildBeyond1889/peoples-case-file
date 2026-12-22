@@ -188,7 +188,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                                      'note': f"{sm.get('companies')} companies, built by home/sec_national.py (sec-data branch)"}
     if gleif:
         meta['sources'].update(gleif.get('meta', {}))
-    # State registers (Colorado, Oregon): where the company was formed
+    # State registers (registry.REG): where the company was formed
     regs, rstats = {}, {}
     # only the name the page shows: MSHA can file several companies' names under one ID, and another one's home state isn't this one's
     shown = {k: dict(n, names={names[k]}) for k, n in nodes.items()}
