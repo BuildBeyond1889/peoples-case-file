@@ -21,6 +21,7 @@ import national as N  # noqa: E402
 import privacy  # noqa: E402
 import companies  # noqa: E402
 import corporate  # noqa: E402
+import registry  # noqa: E402
 import money  # noqa: E402
 import lda as LDA  # noqa: E402
 import links  # noqa: E402
@@ -93,7 +94,7 @@ def family_money(ms):
     return out
 
 
-def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
+def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
     cols = meta['cols']
     F, M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('fac', 'mines', 'tri'))
@@ -175,6 +176,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
         rows = (ctl if k[0] == 'c' else op).get(k[2:], []) if k[0] in 'co' else []
         n['mines'] = {r['id'] for r in rows}
         n['active'] = {r['id'] for r in rows if r['status'] == 'Active'}
+        # states where it has something running or idle: an abandoned mine says nothing about a company registered there today
+        n['live_states'] = n['states'] if k[0] == 'p' else {r['state'] for r in rows if r['status'] and 'abandon' not in r['status'].lower()}
     sec = corporate.load_sec(sec_dir) if sec_dir and os.path.isdir(os.path.join(sec_dir, 'c')) else None
     corp, cfam = corporate.link(nodes, sec, gleif)
     if sec:
@@ -185,6 +188,15 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
                                      'note': f"{sm.get('companies')} companies, built by home/sec_national.py (sec-data branch)"}
     if gleif:
         meta['sources'].update(gleif.get('meta', {}))
+    # State registers (Colorado, Oregon): where the company was formed
+    regs, rstats = {}, {}
+    # only the name the page shows: MSHA can file several companies' names under one ID, and another one's home state isn't this one's
+    shown = {k: dict(n, names={names[k]}) for k, n in nodes.items()}
+    wanted = {x for n in shown.values() for x in registry.keys_of(n['names'])}
+    for st, (path, src) in (reg_files or {}).items():
+        regs[st] = registry.load(st, path, wanted)
+        meta['sources']['reg_' + st.lower()] = src
+    reg, rstats = registry.link(shown, regs, corp, groups)
     # Phase C step 4: federal awards (USAspending), company PACs (FEC), lobbying (LDA)
     money_in = money_in or {}
     mon, mstats = money.link(nodes, corp, groups, money_in.get('usas'), money_in.get('fec'), money_in.get('lda'))
@@ -217,6 +229,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
             obj['corporate'] = c
             obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'})
             stats['corp'] += 1
+        if key in reg:
+            obj['registry'] = reg[key]
+            obj['sources'] = dict(obj['sources'], **{'reg_' + x['state'].lower(): meta['sources']['reg_' + x['state'].lower()] for x in reg[key]})
         if key in mon:
             obj['money'] = mon[key]
             obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in MKEYS})
@@ -346,6 +361,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
                         'with_sec_mine_exhibit': sum(1 for v in corp.values() if 'sec_reports' in v),
                         'with_sec_subsidiary_listing': sum(1 for v in corp.values() if 'sec_parent_lists' in v),
                         'with_federal_awards': mstats.get('usas', 0), 'with_pac': mstats.get('fec', 0), 'with_lobbying': mstats.get('lda', 0),
+                        'state_registers': dict(rstats, states=sorted(regs)),
                         'joined_pages': stats['joined'], 'companies_joined': len({g['lead'] for g in groups.values()}),
                         'pages_with_possible_matches': len(maybe), 'join_rule': companies.ALGO,
                         'links': len(lk['edges']), 'linked_nodes': len(lk['nodes']),
@@ -354,6 +370,17 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
         json.dump(meta, fh, separators=(',', ':'), ensure_ascii=False)
     N.log('Family pages:', meta['families'])
     return meta['families']
+
+
+def load_registers(cache):
+    """Each state's register on its own: one being down never blocks the other, or the build."""
+    out = {}
+    for st in registry.REG:
+        try:
+            out[st] = registry.download(st, cache)
+        except Exception as e:
+            N.log(f'{st} business register not available:', repr(e))
+    return out
 
 
 def load_money(cache):
@@ -404,4 +431,5 @@ if __name__ == '__main__':
         except Exception as e:                   # GLEIF down: build without it, say so
             N.log('GLEIF not available:', repr(e))
     mi = load_money(cache) if '--money' in a else None
-    build(a[1], cache, a[a.index('--sec') + 1] if '--sec' in a else None, gl, mi)
+    build(a[1], cache, a[a.index('--sec') + 1] if '--sec' in a else None, gl, mi,
+          load_registers(cache) if '--registers' in a else None)

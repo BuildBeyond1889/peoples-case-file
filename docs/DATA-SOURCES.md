@@ -41,6 +41,8 @@ Join records on **official IDs**, never on names.
 ## Corporate tree
 | Source | What | Access (verify) |
 |---|---|---|
+| Colorado business register | Home state, status and register date of companies registered in Colorado (public domain) | data.colorado.gov `4ykn-tg5h`; `collector/registry.py` asks for six columns only, never agents or addresses |
+| Oregon business register | The same, active registrations only (public domain, ORS 276A.368) | data.oregon.gov `tckn-sxa6`; same six columns |
 | GLEIF | ~2.9M+ legal entities worldwide, with direct and ultimate parents | api.gleif.org/api/v1 (`lei-records`, `/direct-parent`, `/ultimate-parent`); free golden-copy downloads |
 | OpenCorporates | 200M+ companies, officers as filed | api.opencorporates.com (key; free for public-benefit/open projects, so apply) |
 | SEC Exhibit 21 | US public-company subsidiary lists | EDGAR full-text / filing index |
