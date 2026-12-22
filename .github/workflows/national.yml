@@ -51,9 +51,9 @@ jobs:
           Y=$(date -u +%Y)
           python collector/lda.py nat-cache --years $((Y-2)) $((Y-1)) $Y --max-minutes 60
           python collector/lda.py nat-cache --years $((Y-1)) $Y --since $(date -u -d '-21 days' +%F)
-          python collector/lda.py nat-cache --prune
+          python collector/lda.py nat-cache --prune --site nat
           tar -czf lda-filings.tar.gz -C nat-cache lda
-          gh release view lda-data >/dev/null 2>&1 || gh release create lda-data --title "Lobbying reports (LDA), compact copy" --notes "Quarterly lobbying reports with activity from the official LDA API (lda.gov), one compact row each: filer, client, client state, amount, period, issue codes, link. No lobbyists' names, contact names, phone numbers or addresses, and no clients that look like private individuals. Updated weekly by national.yml."
+          gh release view lda-data >/dev/null 2>&1 || gh release create lda-data --title "Lobbying reports (LDA), compact copy" --notes "Quarterly lobbying reports with activity from the official LDA API (lda.gov), one compact row each: filer, client, client state, amount, period, issue codes, link. No lobbyists' names, contact names, phone numbers or addresses, and no clients that look like private individuals (a name with no company word is kept only when it is exactly the name of a company on the site). Updated weekly by national.yml."
           gh release upload lda-data lda-filings.tar.gz --clobber
       - name: Company family pages (every state; GLEIF and SEC links; awards, PACs, lobbying)
         run: python collector/families.py nat --cache nat-cache --sec nat-sec/sec --money

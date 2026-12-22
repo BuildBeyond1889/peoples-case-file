@@ -142,9 +142,37 @@ def registrant_name(name):
     return name if name and (FIRM_WORDS.search(name) or not _person(name)) else UNNAMED
 
 
-def prune(cache):
+def _key(name):
+    """The name as money.link compares it: legal form kept, "and affiliated corporations" left off."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import money
+    return money.EN.legal_key(money.AFFILIATES.sub('', name or ''))
+
+
+def site_companies(nat):
+    """Legal names of the companies already on the site (mine controllers and operators, toxic-release parent
+    companies), minus any name that is also an individual's in the mine records."""
+    cols = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))['cols']
+    M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('mines', 'tri'))
+    companies, people = set(), set()
+    d = os.path.join(nat, 'c')
+    for f in sorted(os.listdir(d)):
+        with open(os.path.join(d, f), encoding='utf-8') as fh:
+            c = json.load(fh)
+        for x in c.get('mines') or []:
+            for k in ('controller', 'operator'):
+                (people if x[M[k + '_person']] else companies).add(x[M[k]])
+        companies.update(x[T['parent']] for x in c.get('tri') or [])
+    companies = {_key(n) for n in companies if n} - {_key(n) for n in people if n} - {''}
+    if not companies:                      # never thin the stored rows because the county files were missing
+        raise SystemExit(f'no company names found in {nat}')
+    return companies
+
+
+def prune(cache, companies=()):
     """Rewrite the stored rows without clients that look like private individuals (we only match companies) and
-    without duplicate copies of a filing. Run before the copy is uploaded."""
+    without duplicate copies of a filing. A client with no company word in its name ("Abbott Laboratories") is kept only
+    when it is exactly the legal name of a company already on the site (`companies`, from site_companies). Run before the copy is uploaded."""
     d = os.path.join(cache, 'lda')
     dropped = 0
     for f in sorted(os.listdir(d)):
@@ -154,7 +182,7 @@ def prune(cache):
         rows = {}
         for line in open(p, encoding='utf-8'):
             r = json.loads(line)
-            if _person(r[8]):
+            if _person(r[8]) and _key(r[8]) not in companies:
                 dropped += 1
                 continue
             r[8] = _CONTACT.sub('', r[8]).strip()
@@ -199,7 +227,7 @@ if __name__ == '__main__':
     years = years or [2024, 2025, 2026]
     since = a[a.index('--since') + 1] if '--since' in a else None
     if '--prune' in a:
-        print('rows dropped (individual clients):', prune(cache))
+        print('rows dropped (individual clients):', prune(cache, site_companies(a[a.index('--site') + 1]) if '--site' in a else ()))
         sys.exit(0)
     mm = float(a[a.index('--max-minutes') + 1]) if '--max-minutes' in a else None
     print('rows fetched:', fetch(cache, years, since, max_minutes=mm), '| complete:', complete(cache, years))

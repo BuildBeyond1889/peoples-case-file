@@ -107,6 +107,31 @@ class MoneyLink(unittest.TestCase):
                 got = [dict(zip(L.COLS, json.loads(x))) for x in fh]
         self.assertEqual([(g['registrant'], g['client']) for g in got], [(L.UNNAMED, 'ACME COAL LLC'), ('ACME', 'ACME COAL LLC')])
 
+    def test_company_without_a_company_word_is_kept_only_when_on_the_site(self):
+        import json
+        import tempfile
+        rows = [[u, 'Q1', 2025, 'first_quarter', '2025-04-01', 9, 'DOE STRATEGIES', i, name, 'IL', 'IL', False, 9.0, None, [], 'u']
+                for i, (u, name) in enumerate([('a', 'ABBOTT LABORATORIES'), ('b', 'JOHN DOE'), ('c', 'Pat Roe'),
+                                               ('d', 'Abbott Laboratories and its subsidiaries'), ('e', 'ABBOTT')])]
+        meta = {'cols': {'mines': ['controller', 'controller_person', 'operator', 'operator_person'], 'tri': ['parent']}}
+        county = {'mines': [['John Doe', 1, 'Acme Coal LLC', 0]], 'tri': [['ABBOTT LABORATORIES'], ['JOHN DOE'], [None]]}
+        with tempfile.TemporaryDirectory() as t:
+            for d in ('lda', 'c', 'empty/c'):
+                os.makedirs(os.path.join(t, d))
+            for f, v in (('meta.json', meta), ('c/17097.json', county), ('empty/meta.json', meta)):
+                with open(os.path.join(t, f), 'w', encoding='utf-8') as fh:
+                    json.dump(v, fh)
+            p = os.path.join(t, 'lda', 'filings-2025.jsonl')
+            with open(p, 'w', encoding='utf-8') as fh:
+                fh.writelines(json.dumps(r) + '\n' for r in rows)
+            with self.assertRaises(SystemExit):                    # missing county files stop the step
+                L.site_companies(os.path.join(t, 'empty'))
+            keep = L.site_companies(t)
+            self.assertNotIn('john doe', keep)                     # an individual in the mine records is never kept
+            self.assertEqual(L.prune(t, keep), 3)
+            with open(p, encoding='utf-8') as fh:
+                self.assertEqual([json.loads(x)[0] for x in fh], ['a', 'd'])
+
     def test_fiscal_years(self):
         import datetime as dt
         self.assertEqual(M.fiscal_years(dt.date(2026, 12, 20)), [2025, 2026, 2027])
