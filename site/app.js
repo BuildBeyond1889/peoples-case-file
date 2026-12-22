@@ -20,7 +20,12 @@
     { id: 'tri', name: 'Toxic release reporters', tag: 'TRI', on: true },
   ];
 
-  const map = new maplibregl.Map({
+  // The map is one part of the site, not a condition for the rest: records, counties and companies load without waiting
+  // for it. Until it exists `map` is a stand-in that ignores every call. mapMade: it can be moved. mapReady: it can be drawn on
+  // ('style.load', not 'load': our records still draw when the background picture's server is slow or down).
+  const NOMAP = new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : k === Symbol.toPrimitive ? () => '' : NOMAP), apply: () => NOMAP });
+  let map = NOMAP;
+  const newMap = () => new maplibregl.Map({
     container: 'map',
     style: {
       version: 8,
@@ -41,11 +46,25 @@
     center: [-83.25, 36.87], // Harlan County, KY pilot
     zoom: 10,
   });
-  map.addControl(new maplibregl.NavigationControl(), 'top-right');
-  map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), 'top-right');
+  const LIB = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
+  const add = (tag, props, before) => new Promise((ok, no) => { const x = Object.assign(document.createElement(tag), props, { onload: ok, onerror: () => no(new Error('could not load ' + (props.src || props.href))) }); document.head.insertBefore(x, before || null); });
+  const mapMade = Promise.all([
+    add('link', { rel: 'stylesheet', media: 'print', href: LIB + '.css' }, document.querySelector('link[href^="style.css"]'))      // before ours, so ours wins
+      .then((ev) => { ev.target.media = 'all'; }, () => {}),                    // 'print' until loaded, or the browser paints nothing while it waits
+    add('script', { src: LIB + '.js' }),
+    add('script', { src: 'https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js', crossOrigin: 'anonymous', integrity: 'sha384-pbKNZbDshUsLnZMIVsn/t+j3xEY9PGfuX5Z22l5rcy/obXz3EwaMx1F5d9sRsJMn' }),
+  ]).then(() => {
+    map = newMap();
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+    map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), 'top-right');
+  });
+  const mapReady = mapMade.then(() => new Promise((ok) => map.on('style.load', ok)));
+  mapMade.catch((err) => { console.error(err); map = NOMAP;
+    $('map').innerHTML = '<p class="nomap">The map couldn’t load on this connection or browser. Everything else works: search for a company, a mine or a county.</p>'; });
 
   async function getJSON(url) {
-    const r = await fetch(url, { cache: 'no-cache' });
+    const get = () => fetch(url, { cache: 'no-cache' });
+    const r = await get().catch(() => new Promise((ok) => setTimeout(ok, 800)).then(get));      // a dropped connection gets one more try
     if (!r.ok) throw new Error(url + ' ' + r.status);
     return r.json();
   }
@@ -67,37 +86,48 @@
   const intro = $('detailBody').innerHTML;
 
   async function loadData() {
-    const byLayer = {};
+    const byLayer = {}, failed = new Set();
     try {
       const idx = await getJSON('data/index.json');
       meta = { sample: false, pulled: idx.pulled };
-      for (const [k, f] of Object.entries(idx.layers)) byLayer[k] = await getJSON('data/' + f);
-      try { for (const f of await getJSON('data/families.json')) families[f.controller_id] = f; } catch (e) {}
-      try { for (const w of await getJSON('data/water.json')) water[w.area] = w; } catch (e) {}
-      try { money = await getJSON('data/money.json'); } catch (e) {}
-      try { parents = await getJSON('data/parents.json'); } catch (e) {}
-      try { registry = await getJSON('data/registry.json'); } catch (e) {}
-      try { pendingData = await getJSON('data/comments.json'); } catch (e) {}
-      try { archiveIdx = await getJSON('data/archive.json'); } catch (e) {}
-      try { klec = await getJSON('data/klec.json'); } catch (e) {}
-      try { sec = await getJSON('sec/local.json'); } catch (e) { try { sec = await getJSON('data/sec.json'); } catch (e2) {} }
+      await Promise.all(Object.entries(idx.layers).map(async ([k, f]) => { try { byLayer[k] = await getJSON('data/' + f); } catch (e) { failed.add(k); } }));
+      if (failed.size) meta.failed = true;
+      await Promise.all([
+        async () => { for (const f of await getJSON('data/families.json')) families[f.controller_id] = f; },
+        async () => { for (const w of await getJSON('data/water.json')) water[w.area] = w; },
+        async () => { money = await getJSON('data/money.json'); },
+        async () => { parents = await getJSON('data/parents.json'); },
+        async () => { registry = await getJSON('data/registry.json'); },
+        async () => { pendingData = await getJSON('data/comments.json'); },
+        async () => { archiveIdx = await getJSON('data/archive.json'); },
+        async () => { klec = await getJSON('data/klec.json'); },
+        async () => { try { sec = await getJSON('sec/local.json'); } catch (e) { sec = await getJSON('data/sec.json'); } },
+      ].map((f) => f().catch(() => {})));      // each one is optional
     } catch (e) {
-      const s = await getJSON('data/sample.geojson');
+      if (!/ 404$/.test(e.message)) { meta = { sample: false, failed: true }; for (const L of LAYERS) failed.add(L.id); }
+      const s = meta.failed ? { features: [] } : await getJSON('data/sample.geojson');      // sample only where no records were ever built
       for (const L of LAYERS) byLayer[L.id] = { type: 'FeatureCollection', features: s.features.filter((f) => f.properties.layer === L.id) };
     }
-    $('fresh').innerHTML = meta.sample ? '<span class="sample">SAMPLE DATA</span>' : 'DATA PULLED ' + esc(meta.pulled) + ' · ARCHIVED';
+    $('fresh').innerHTML = meta.failed ? '<span class="sample">SOME RECORDS DIDN’T LOAD · RELOAD THE PAGE</span>' : meta.sample ? '<span class="sample">SAMPLE DATA</span>' : 'DATA PULLED ' + esc(meta.pulled) + ' · ARCHIVED';
     for (const f of (byLayer.mines || { features: [] }).features) mineById[f.properties.ids?.msha_mine] = f;
     facFeatures = (byLayer.facilities || { features: [] }).features;
     triFeatures = (byLayer.tri || { features: [] }).features;
 
     for (const L of LAYERS) {
       const data = byLayer[L.id] || { type: 'FeatureCollection', features: [] };
-      L.count = data.features.length;
+      L.data = data; L.failed = failed.has(L.id); L.count = data.features.length;
       if (!L.count) L.on = false;
+      if (L.id === 'ej') { ejData = data; ejScore(); }
+    }
+  }
+
+  // Draws what loadData read, once the map is there too.
+  function drawData() {
+    for (const L of LAYERS) {
+      const data = L.data;
       map.addSource(L.id, { type: 'geojson', data });
       const isMine = L.id === 'mines';
       if (L.id === 'ej') {
-        ejData = data; ejScore();
         map.addLayer({ id: 'ej', type: 'fill', source: 'ej', layout: { visibility: L.on ? 'visible' : 'none' },
           paint: { 'fill-color': ['case', ['==', ['get', 'score'], null], '#14181E', ['step', ['get', 'score'], '#1E2630', 20, '#33505E', 40, '#7E8A6A', 60, '#D9963F', 80, '#EE7D67']], 'fill-opacity': 0.55 } });
         map.addLayer({ id: 'ej-line', type: 'line', source: 'ej', layout: { visibility: L.on ? 'visible' : 'none' }, paint: { 'line-color': '#0A0C0F', 'line-width': 0.7, 'line-opacity': 0.8 } });
@@ -148,7 +178,7 @@
     $('layerList').innerHTML = LAYERS.map((L) =>
       L.count
         ? `<label><input type="checkbox" data-l="${L.id}" ${L.on ? 'checked' : ''}>${esc(L.name)} <span class="count">${num(L.count)}</span><span class="tag">${esc(L.tag)}</span></label>`
-        : `<label><input type="checkbox" disabled>${esc(L.name)}<span class="soon">not collected yet</span></label>`).join('');
+        : `<label><input type="checkbox" disabled>${esc(L.name)}<span class="soon">${L.failed ? 'didn’t load' : 'not collected yet'}</span></label>`).join('');
     $('layerList').insertAdjacentHTML('beforeend', `<label class="flagonly"><input type="checkbox" id="flagOnly">Only high-priority silence flags</label>`);
     $('flagOnly').addEventListener('change', (e) => {
       const on = e.target.checked;
@@ -241,7 +271,7 @@
 
   function renderCheck() {
     const el = $('checkPage');
-    if (meta.sample) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">Spot check</h1><p>The live data hasn’t loaded, so there’s nothing to check yet.</p></div>'; return; }
+    if (meta.sample || meta.failed) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">Spot check</h1><p>The live data hasn’t loaded, so there’s nothing to check yet.</p></div>'; return; }
     const items = checkItems(); const res = chk.res || (chk.res = {});
     const done = items.filter((i) => res[i.key]), bad = done.filter((i) => res[i.key].v === 'no');
     el.innerHTML = `<div class="fp-wrap prose wide">
@@ -907,8 +937,8 @@
       pendingMap = () => {
         if (id === '__all') {
           const pts = (fam.mines || []).map((x) => mineById[x.id]?.geometry.coordinates).filter(Boolean);
-          if (pts.length) { const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0])); map.fitBounds(b, { padding: 60, maxZoom: 13 }); }
-        } else { const f = mineById[id]; if (f) { map.flyTo({ center: f.geometry.coordinates, zoom: 13 }); showMine(f.properties); } }
+          if (pts.length) mapMade.then(() => { const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0])); map.fitBounds(b, { padding: 60, maxZoom: 13 }); }, () => {});
+        } else { const f = mineById[id]; if (f) { mapMade.then(() => map.flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {}); showMine(f.properties); } }
       };
       location.hash = '#map';
     }
@@ -1309,7 +1339,7 @@ Everything below is what the site showed, built only from public records. “Lin
     const mine = e.target.closest('[data-mine]');
     if (mine && mineById[mine.dataset.mine]) {
       const f = mineById[mine.dataset.mine];
-      map.flyTo({ center: f.geometry.coordinates, zoom: 13 });
+      mapMade.then(() => map.flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {});
       showMine(f.properties);
     }
   });
@@ -1333,7 +1363,7 @@ Everything below is what the site showed, built only from public records. “Lin
     try {
       const r = await getJSON('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent($('q').value.trim()));
       if (!r.length) { show(intro + '<p class="flag">No mine, company or address matched that.</p>'); return; }
-      map.flyTo({ center: [+r[0].lon, +r[0].lat], zoom: 13 });
+      mapMade.then(() => map.flyTo({ center: [+r[0].lon, +r[0].lat], zoom: 13 }), () => {});
     } catch (err) { show(intro + '<p class="flag">Address search is unavailable right now.</p>'); }
   });
 
@@ -1350,7 +1380,9 @@ Everything below is what the site showed, built only from public records. “Lin
 
   let pendingMap = null;
   let markReady; const ready = new Promise((r) => (markReady = r));
-  map.on('load', () => loadData().then(markReady, markReady));
+  loadData().then(markReady, markReady);
+  const drawn = Promise.all([ready, mapReady]).then(drawData);          // never settles without a map: only map features wait for it
+  drawn.catch((err) => console.error(err));
 
   // ---- Home page vs map (hash routing: '' = home, '#map', '#map/harlan', '#map/flint', '#map/flags')
   // ---- Records-request tracker: browser-only (localStorage). Deadlines are approximate (federal holidays only).
@@ -1673,15 +1705,15 @@ Everything below is what the site showed, built only from public records. “Lin
     document.body.classList.toggle('on-county', onCounty);
     if (onPath) {
       document.body.classList.remove('on-home', 'on-family', 'on-tree', 'on-req', 'on-how', 'on-corr', 'on-check');
-      const p = h.split('/').map(decodeURIComponent); window.scrollTo(0, 0); await ready; window.NAT.renderPath(p[1], p[2], $('countyPage')); return;
+      const p = h.split('/').map(decodeURIComponent); window.scrollTo(0, 0); await recLoaded; window.NAT.renderPath(p[1], p[2], $('countyPage')); return;
     }
     if (onCounty && h.startsWith('company/')) {
       document.body.classList.remove('on-home', 'on-family', 'on-tree', 'on-req', 'on-how', 'on-corr', 'on-check');
-      window.scrollTo(0, 0); await ready; window.NAT.renderCompany(decodeURIComponent(h.split('/')[1] || ''), $('countyPage')); return;
+      window.scrollTo(0, 0); await recLoaded; window.NAT.renderCompany(decodeURIComponent(h.split('/')[1] || ''), $('countyPage')); return;
     }
     if (onCounty) {
       document.body.classList.remove('on-home', 'on-family', 'on-tree', 'on-req', 'on-how', 'on-corr', 'on-check');
-      window.scrollTo(0, 0); await ready; window.NAT.renderCounty(h.split('/')[1].replace(/\D/g, ''), $('countyPage')); return;
+      window.scrollTo(0, 0); await recLoaded; window.NAT.renderCounty(h.split('/')[1].replace(/\D/g, ''), $('countyPage')); return;
     }
     document.body.classList.toggle('on-how', onHow);
     document.body.classList.toggle('on-corr', onCorr);
@@ -1709,13 +1741,13 @@ Everything below is what the site showed, built only from public records. “Lin
     }
     if (onFam) { window.scrollTo(0, 0); await ready; renderFamilyPage(decodeURIComponent(h.split('/')[1]), { asOf: 'all' }); return; }
     if (!onMap) { window.scrollTo(0, 0); return; }
-    requestAnimationFrame(() => map.resize());
+    mapMade.then(() => requestAnimationFrame(() => map.resize()), () => {});
     const sub = h.split('/')[1];
-    if (PLACES[sub]) map.jumpTo(PLACES[sub]);
-    if (sub === 'c' && window.NAT) { await ready; window.NAT.flyTo(h.split('/')[2]); }
+    if (PLACES[sub]) mapMade.then(() => map.jumpTo(PLACES[sub]), () => {});
+    if (sub === 'c' && window.NAT) { window.NAT.flyTo(h.split('/')[2]); }
     if (pendingMap) { await ready; const fn = pendingMap; pendingMap = null; fn(); }
     if (sub === 'flags') {
-      await ready;
+      try { await drawn; } catch (err) { return; }
       const cb = $('flagOnly'); if (cb && !cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
     }
   }
@@ -1737,7 +1769,7 @@ Everything below is what the site showed, built only from public records. “Lin
     pendingMap = () => showLetter(key);
     location.hash = '#map/harlan';
   });
-  ready.then(() => { if (window.NAT) window.NAT.init({ map, show, esc, num, ord, usd, getJSON, recordActions, flagsHtml }); });
+  if (window.NAT) window.NAT.init({ get map() { return map; }, mapMade, drawn, show, esc, num, ord, usd, getJSON, recordActions, flagsHtml });
   ready.then(() => {
     renderHomePending();
     const mines = Object.values(mineById);
@@ -1745,7 +1777,7 @@ Everything below is what the site showed, built only from public records. “Lin
     const flagged = facs.filter((f) => f.properties.flag_level === 2).length;
     const linked = mines.filter((f) => f.properties.has_epa).length;
     const cites = mines.reduce((a, f) => a + (f.properties.citations || 0), 0);
-    if (meta.sample) return;
+    if (meta.sample || meta.failed) return;      // no zeros for records that didn't arrive
     $('homeStats').innerHTML = [
       [num(mines.length), 'Harlan County mines mapped'],
       [num(cites), 'mine safety citations rolled up'],

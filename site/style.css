@@ -332,3 +332,4 @@ button.rg-n{cursor:pointer}button.rg-n:hover{background:#171B22}.rg-n b{font-wei
 .pt-l{margin-left:24px;padding:12px 0 12px 18px;border-left:2px solid #4C6573}.pt-l.weak{border-left-style:dashed;border-color:#8A7A55}.pt-l p{margin:4px 0;font-size:14px}.pt-tag{font:500 11px/1.4 var(--mono,monospace);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.pt-l.weak .pt-tag{color:var(--amber)}
 .rg-chips button:disabled{text-decoration:none;opacity:.55;cursor:default}.pt-out .rg-chips button{text-decoration:none}
 .prose .pt-s,.pt-s{padding:6px}.prose .pt-s li,.pt-s li{margin:0;padding:0}.prose .pt-s li.muted-s{padding:8px 10px}
+.nomap{max-width:34ch;margin:0 auto;padding:80px 20px;text-align:center;color:var(--muted)}

@@ -19,7 +19,7 @@
 
   NAT.load = () => NAT._loaded || (NAT._loaded = initReady.then(() => Promise.all([T.getJSON('nat/meta.json'), T.getJSON('nat/counties.json')])
     .then(([m, c]) => { meta = m; idx = c.rows.map((r) => obj(c.cols, r)); for (const x of idx) byFips[x.fips] = x; return true; }))
-    .catch(() => false));
+    .catch(() => { NAT._loaded = null; return false; }));                 // a failed load is tried again on the next page
 
   // County, company and search files are published gzipped (collector/pack_nat.py; meta.gz says so) and unpacked here.
   // The other name is tried too: a page opened before a deploy still holds the old meta.
@@ -313,15 +313,17 @@
   NAT.init = async (t) => {
     T = t; initDone(); NAT.map = () => T.map;
     if (!(await NAT.load())) return;
-    addLayers();
+    try { await T.drawn; } catch (err) { return; }      // the pages above don't need the map; the layers do
+    addLayers(); layersDone();
   };
   let focusWater = null;                    // a system opened from its county page: go to its area instead of the whole county
-  NAT.flyTo = async (f) => { await NAT.load(); const c = byFips[f], w = focusWater; focusWater = null;
+  let layersDone; const layersReady = new Promise((r) => (layersDone = r));
+  NAT.flyTo = async (f) => { await NAT.load(); try { await T.mapMade; } catch (err) { return; } const c = byFips[f], w = focusWater; focusWater = null;
     if (w && w.f === f) {
       const [lon, lat, size] = w.x.area;
       T.map.jumpTo({ center: [lon, lat], zoom: Math.min(13, Math.max(TILE_Z + 0.5, Math.log2(360 / Math.max(size, 0.002)) - 0.5)) });
       layerOn['nat-water'] = true; const cb = document.querySelector('[data-nat="nat-water"]'); if (cb) cb.checked = true;
-      waterHere = []; await refresh(); waterCard(w.x, [c], []);
+      waterHere = []; await layersReady; await refresh(); waterCard(w.x, [c], []);
       // on a phone the card scrolls into view; here the area itself was asked for, so go back up to the map
       if (window.innerWidth <= 760) T.map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
