@@ -1,7 +1,7 @@
 """Phase B: inputs for the national map tiles (PMTiles), built from the checked county files.
 
     python collector/tiles.py prep  <nat> <workdir> --cache <cache>   # line-delimited GeoJSON per layer
-    (tippecanoe turns those into <nat>/points.pmtiles and <nat>/ej.pmtiles; see .github/workflows/national.yml)
+    (tippecanoe turns those into <nat>/points.pmtiles, ej.pmtiles and water.pmtiles; see .github/workflows/national.yml)
     python collector/tiles.py stamp <nat>                             # record the tile files in meta.json
 
 Only what the map needs to draw and to find the record again (county FIPS + record id); every card is still read
@@ -122,6 +122,26 @@ def cb_download(year, cache):
     return path, url
 
 
+def water_areas(path, systems):
+    """Service-area shapes (EPA) of the active community systems in the county files. systems: PWSID -> [county FIPS list,
+    health-based violations in 5 years]. Bigger areas get a lower `o`, so a town drawn inside a county-wide district stays on top."""
+    with open(path, encoding='utf-8') as fh:
+        feats = json.load(fh)['features']
+    for f in feats:
+        p, g = f.get('properties') or {}, f.get('geometry') or {}
+        s = systems.get(p.get('PWSID'))
+        if not s or not g.get('coordinates'):
+            continue
+        polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates'] if g['type'] == 'MultiPolygon' else []
+        size = sum(abs(ring_area(r[0])) for r in polys if r)
+        if not size:
+            continue
+        props = {'k': p['PWSID'], 'f': ','.join(sorted(s[0])), 'hb': s[1], 'o': -round(size * 1e5)}
+        if p.get('modeled') is not None:
+            props['m'] = p['modeled']
+        yield {'type': 'Feature', 'geometry': g, 'properties': props}
+
+
 # ------------------------------------------------------------------ commands ----
 def prep(nat, work, cache):
     os.makedirs(work, exist_ok=True)
@@ -130,6 +150,8 @@ def prep(nat, work, cache):
     outs = {k: open(os.path.join(work, k + '.ndjson'), 'w', encoding='utf-8') for k in ('fac', 'mines', 'tri')}
     counts = dict.fromkeys(outs, 0)
     ej = {}
+    W = {c: i for i, c in enumerate(cols.get('water') or [])}
+    systems = {}
     E = {c: i for i, c in enumerate(cols.get('ej') or [])}
     for name in sorted(os.listdir(os.path.join(nat, 'c'))):
         f = name[:-5]
@@ -137,6 +159,8 @@ def prep(nat, work, cache):
         for layer, feat in county_points(f, d, cols):
             outs[layer].write(json.dumps(feat, separators=(',', ':')) + '\n')
             counts[layer] += 1
+        for r in (d.get('water') or []) if W else ():
+            systems.setdefault(r[W['pwsid']], [set(), r[W['health_last5']] or 0])[0].add(f)
         if E and f not in PILOT:
             for r in d.get('ej') or []:
                 ej[r[E['geoid']]] = (f, r[E['score']], r[E['p_score']])
@@ -157,6 +181,12 @@ def prep(nat, work, cache):
                                    separators=(',', ':')) + '\n')
                 n_ej += 1
         json.dump({'url': url, 'year': year}, open(os.path.join(work, 'ej-source.json'), 'w'))
+    areas = os.path.join(cache, 'cws_service_areas.geojson')
+    if systems and os.path.exists(areas):
+        with open(os.path.join(work, 'water.ndjson'), 'w', encoding='utf-8') as o:
+            for feat in water_areas(areas, systems):
+                o.write(json.dumps(feat, separators=(',', ':')) + '\n')
+                counts['water'] = counts.get('water', 0) + 1
     counts['ej'] = n_ej
     counts['ej_no_shape'] = len(ej) - n_ej
     N.log('Tile inputs:', counts)
@@ -168,7 +198,7 @@ def stamp(nat, work=None):
     meta_p = os.path.join(nat, 'meta.json')
     meta = json.load(open(meta_p, encoding='utf-8'))
     tiles = {}
-    for k in ('points', 'ej'):
+    for k in ('points', 'ej', 'water'):
         p = os.path.join(nat, k + '.pmtiles')
         if os.path.exists(p) and os.path.getsize(p) > 1000:
             tiles[k] = {'file': k + '.pmtiles', 'bytes': os.path.getsize(p)}

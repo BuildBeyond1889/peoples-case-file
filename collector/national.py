@@ -71,7 +71,8 @@ EJ_COLS = ['geoid', 'lon', 'lat', 'pop', 'low_income_pct', 'age_pct', 'sites', '
 EJ_WEIGHTS = {'sites': 3, 'exceed': 3, 'tri': 2, 'mines': 2, 'water': 3, 'vuln': 3}
 EJ_FULL_MI, EJ_HALF_MI = 1.0, 3.0
 WATER_COLS = ['pwsid', 'name', 'population', 'source', 'violations', 'health', 'last5', 'health_last5', 'lead_copper',
-              'open', 'latest']
+              'open', 'latest',
+              'area']   # mapped service area: [lon, lat, size in degrees, 1 modeled by EPA / 0 from the system or state / null not stated]
 
 
 def log(*a):
@@ -701,9 +702,13 @@ def ej_points(fac, mn, tr):
     return g
 
 
+MODELED = {'Modeled': 1, 'System Sourced': 0}      # EPA's own label for where a boundary comes from
+
+
 def cws_areas_download(cache, max_age_days):
     """EPA's national community water system service-area boundaries, paged from its public feature service into
-    one cached GeoJSON (PWSID + generalized shape only). Boundaries come from states where they publish them and
+    one cached GeoJSON (PWSID, whether EPA modeled it, and the generalized
+    shape only). Boundaries come from water systems and states where they publish them and
     from EPA's model elsewhere."""
     url = SOURCES['cws_areas'][1]
     path = os.path.join(cache, 'cws_service_areas.geojson')
@@ -713,7 +718,7 @@ def cws_areas_download(cache, max_age_days):
         log(f'cws_areas: downloading {url}')
         feats, off = [], 0
         while True:
-            q = urllib.parse.urlencode({'where': '1=1', 'outFields': 'PWSID', 'returnGeometry': 'true', 'outSR': 4326,
+            q = urllib.parse.urlencode({'where': '1=1', 'outFields': 'PWSID,Symbology_Field', 'returnGeometry': 'true', 'outSR': 4326,
                                         'geometryPrecision': 5, 'maxAllowableOffset': 0.0005, 'orderByFields': 'OBJECTID',
                                         'resultOffset': off, 'resultRecordCount': 2000, 'f': 'geojson'})
             for attempt in range(4):
@@ -729,7 +734,8 @@ def cws_areas_download(cache, max_age_days):
                         raise
                     time.sleep(20 * (attempt + 1))
             got = page['features']
-            feats += [{'type': 'Feature', 'properties': {'PWSID': (f.get('properties') or {}).get('PWSID')}, 'geometry': f['geometry']}
+            feats += [{'type': 'Feature', 'properties': {'PWSID': (f.get('properties') or {}).get('PWSID'),
+                       'modeled': MODELED.get((f.get('properties') or {}).get('Symbology_Field'))}, 'geometry': f['geometry']}
                       for f in got if f.get('geometry')]
             off += len(got)
             if not got or not (page.get('properties') or {}).get('exceededTransferLimit') and not page.get('exceededTransferLimit'):
@@ -754,9 +760,10 @@ class Areas:
     CELL = 0.1
 
     def __init__(self, features):
-        self.parts, self.cells = [], defaultdict(list)
+        self.parts, self.cells, self.modeled = [], defaultdict(list), {}
         for f in features:
             pid, g = (f.get('properties') or {}).get('PWSID'), f.get('geometry') or {}
+            self.modeled[pid] = (f.get('properties') or {}).get('modeled')
             polys = g.get('coordinates') or []
             if g.get('type') == 'Polygon':
                 polys = [polys]
@@ -794,6 +801,15 @@ class Areas:
             if pid not in best or a > best[pid][0]:
                 best[pid] = (a, ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2))
         return {k: v[1] for k, v in best.items()}
+
+    def info(self):
+        """PWSID -> [lon, lat, size, modeled]: centre and longest side of the box around the whole mapped area."""
+        box = {}
+        for pid, bb, _ in self.parts:
+            b = box.get(pid)
+            box[pid] = bb if b is None else (min(b[0], bb[0]), min(b[1], bb[1]), max(b[2], bb[2]), max(b[3], bb[3]))
+        return {k: [round((b[0] + b[2]) / 2, 4), round((b[1] + b[3]) / 2, 4), round(max(b[2] - b[0], b[3] - b[1]), 4), self.modeled.get(k)]
+                for k, b in box.items()}
 
     def containing(self, lon, lat):
         out = set()
@@ -966,6 +982,10 @@ def main(argv):
         log(f'Water service areas: {len(areas.parts):,} polygons')
     wt, s_wt, water_health, cws = (water(p['sdwa'], cty, by_name, st_fips, areas.points() if areas else None) if 'sdwa' in p
                                    else ({}, {'error': 'not downloaded'}, {}, set()))
+    where = areas.info() if areas else {}
+    wt = {f: [row + [where.get(row[0])] for row in rows] for f, rows in wt.items()}
+    if areas:
+        s_wt['mapped_area'] = len(cws & set(where))
     eff, s_eff = effluent(p['npdes_eff']) if 'npdes_eff' in p else ({}, {'error': 'not downloaded'})
     fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health, eff)
     s_fac['discharge_readings'] = s_eff

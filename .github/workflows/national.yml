@@ -93,9 +93,12 @@ jobs:
             -L fac:tiles-in/fac.ndjson -L mines:tiles-in/mines.ndjson -L tri:tiles-in/tri.ndjson
           $TC -q -o nat/ej.pmtiles --force -l ej -Z4 -z11 --coalesce-densest-as-needed --detect-shared-borders \
             --simplification=4 --extend-zooms-if-still-dropping tiles-in/ej.ndjson
+          # water service areas: if only this one fails, the rest of the map still publishes
+          $TC -q -o nat/water.pmtiles --force -l water -Z6 -z11 --drop-smallest-as-needed --simplification=4 \
+            --detect-shared-borders tiles-in/water.ndjson || rm -f nat/water.pmtiles
           python collector/tiles.py stamp nat tiles-in
           ls -la nat/*.pmtiles
-          echo "Tiles: $(du -h nat/points.pmtiles | cut -f1) points, $(du -h nat/ej.pmtiles | cut -f1) neighborhoods" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tiles: $(du -h nat/points.pmtiles | cut -f1) points, $(du -h nat/ej.pmtiles | cut -f1) neighborhoods, $(du -h nat/water.pmtiles 2>/dev/null | cut -f1) water areas" >> "$GITHUB_STEP_SUMMARY"
       - name: If the tiles failed, publish without them
         if: steps.tiles.outcome == 'failure' || steps.tcbuild.outcome == 'failure'
         run: |
