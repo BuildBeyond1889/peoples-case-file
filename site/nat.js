@@ -140,6 +140,36 @@
       ${estNote(x)}${T.recordActions('tri', x.tri, x.name)}${srcLine(['tri'])}`);
   }
 
+  // A drinking-water system and the area it serves. `here`: other systems mapped at the same spot.
+  const WATER_COLORS = ['#4FC3D3', '#E3A44E', '#EE7D67'];
+  const waterDfr = (id) => 'https://echo.epa.gov/detailed-facility-report?fid=' + encodeURIComponent(id) + '&sys=SDWIS';
+  function areaNote(a) {
+    if (!a) return 'EPA’s national map has no service area for this system.';
+    return (a[3] === 1 ? 'This boundary is <b>EPA’s estimate</b>, from a computer model. The real edge can differ.'
+      : a[3] === 0 ? 'This boundary was drawn from the water system’s, state’s or local records, as collected by EPA.' : 'EPA’s map doesn’t say where this boundary comes from.')
+      + ' It is simplified for the map. To be sure who supplies your home, check your water bill.';
+  }
+  function waterCard(x, counties, here) {
+    selectWater(x.pwsid);
+    T.show(`<p class="eyebrow">DRINKING WATER SYSTEM · ${e(counties.map(place).join(' · ').toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
+      <p class="muted-s">Serves homes year-round · ${x.population ? n(x.population) + ' people · ' : ''}${e(x.source || 'source not stated')} · system ID ${e(x.pwsid)}</p>
+      <div class="stats"><div class="stat"><span class="k">Health-based violations</span><span class="v ${x.health_last5 ? 'warm' : ''}">${n(x.health_last5)}</span><span class="s">last 5 years · ${n(x.health)} on record</span></div>
+        <div class="stat"><span class="k">All violations</span><span class="v">${n(x.last5)}</span><span class="s">last 5 years · ${n(x.violations)} on record</span></div>
+        <div class="stat"><span class="k">Lead and copper rule</span><span class="v">${n(x.lead_copper)}</span><span class="s">violations on record</span></div>
+        <div class="stat"><span class="k">Not yet resolved</span><span class="v">${n(x.open)}</span><span class="s">open or being addressed, in EPA’s records</span></div></div>
+      <p class="note">Health-based means a contaminant over its limit or a treatment failure. The others are missed or late tests, samples or reports.${x.latest ? ' Latest violation began ' + e(x.latest) + '.' : ''} No violation on record doesn’t prove the water is safe.</p>
+      <p class="note">${areaNote(x.area)}</p>
+      ${here && here.length ? `<p class="muted-s">Also mapped at this spot:</p><ul class="natlist">${here.map((w) => `<li><button type="button" data-nwk="${e(w.k)}" data-nwf="${e(w.f)}"><span>${e(w.name)}</span><span class="count ${w.hb ? 'hot' : ''}">${n(w.hb)} health-based</span></button></li>`).join('')}</ul>` : ''}
+      <div class="btns"><a class="btn primary" href="${e(waterDfr(x.pwsid))}" target="_blank" rel="noopener">EPA water system report ↗</a>${counties.slice(0, 3).map((c) => `<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a>`).join('')}</div>
+      ${T.recordActions('water', x.pwsid, x.name)}${srcLine(['sdwa', 'cws_areas'])}`);
+  }
+  let waterHere = [];                       // systems under the last tap: [{k, f, hb, name}]
+  function selectWater(k) { const m = T.map; if (m && m.getLayer('nat-water-sel')) m.setFilter('nat-water-sel', ['==', ['get', 'k'], k || '']); }
+  async function openWater(k, f) {
+    const fs = String(f).split(','), d = await county(fs[0]), x = d.water.find((w) => w.pwsid === k);
+    if (x) waterCard(x, fs.map((i) => byFips[i]).filter(Boolean), waterHere.filter((w) => w.k !== k));
+  }
+
   // ------------------------------------------------------------ map layers ----
   const loaded = new Map();                 // fips -> county data currently drawn
   let busy = false, again = false;
@@ -166,6 +196,7 @@
         for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) m.setLayoutProperty(id, 'visibility', z >= TILE_Z && layerOn[id] ? 'visible' : 'none');
         m.setLayoutProperty('nat-cty', 'visibility', z < TILE_Z && layerOn['nat-cty'] ? 'visible' : 'none');
         for (const id of ['nat-ej', 'nat-ej-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', layerOn['nat-ej'] ? 'visible' : 'none');
+        for (const id of WATER_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', layerOn['nat-water'] ? 'visible' : 'none');
         return;
       }
       const showPts = z >= 8;
@@ -182,7 +213,8 @@
       redraw();
     } finally { busy = false; if (again) { again = false; refresh(); } }
   }
-  const layerOn = { 'nat-cty': true, 'nat-fac': true, 'nat-mines': true, 'nat-tri': true, 'nat-ej': false };
+  const layerOn = { 'nat-cty': true, 'nat-fac': true, 'nat-mines': true, 'nat-tri': true, 'nat-ej': false, 'nat-water': false };
+  const WATER_LAYERS = ['nat-water', 'nat-water-line', 'nat-water-est', 'nat-water-sel'];
   const TILE_Z = 6;                         // with tiles: county dots below this zoom, records from it
   const tiles = () => !!(meta.tiles && meta.tiles.points && window.pmtiles);
   const tileUrl = (t) => 'pmtiles://' + new URL('nat/' + t.file, location.href).href;
@@ -217,10 +249,27 @@
       m.addLayer({ id: 'nat-ej-line', type: 'line', source: 'nat-ej', 'source-layer': 'ej', minzoom: 9, layout: { visibility: 'none' },
         paint: { 'line-color': '#0A0C0F', 'line-width': 0.6, 'line-opacity': 0.7 } }, under);
       m.on('click', 'nat-ej', async (ev) => {
-        if (m.queryRenderedFeatures(ev.point).some((f) => f.layer.type === 'circle' || f.layer.id === 'ej')) return;   // a record or the pilot score on top wins
+        if (m.queryRenderedFeatures(ev.point).some((f) => f.layer.type === 'circle' || f.layer.id === 'ej' || f.layer.id === 'nat-water')) return;   // a record, a water area or the pilot score on top wins
         const p = ev.features[0].properties, d = await county(p.f), x = d.ej.find((r) => r.geoid === p.g);
         if (x) ejCard(x, byFips[p.f] || d);
       });
+    }
+    if (useTiles && meta.tiles.water) {
+      m.addSource('nat-water', { type: 'vector', url: tileUrl(meta.tiles.water), attribution: 'EPA water service areas' });
+      const w = { source: 'nat-water', 'source-layer': 'water', minzoom: TILE_Z };
+      const color = ['step', ['get', 'hb'], WATER_COLORS[0], 1, WATER_COLORS[1], 5, WATER_COLORS[2]];
+      m.addLayer({ id: 'nat-water', type: 'fill', ...w, layout: { visibility: 'none', 'fill-sort-key': ['get', 'o'] }, paint: { 'fill-color': color, 'fill-opacity': ['case', ['==', ['get', 'm'], 1], 0.2, 0.34] } }, before);
+      m.addLayer({ id: 'nat-water-line', type: 'line', ...w, minzoom: 8, filter: ['!=', ['get', 'm'], 1], layout: { visibility: 'none' }, paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 11, 1.6] } }, before);
+      m.addLayer({ id: 'nat-water-est', type: 'line', ...w, minzoom: 8, filter: ['==', ['get', 'm'], 1], layout: { visibility: 'none' }, paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.7, 11, 1.4], 'line-dasharray': [3, 2] } }, before);
+      m.addLayer({ id: 'nat-water-sel', type: 'line', ...w, filter: ['==', ['get', 'k'], ''], layout: { visibility: 'none' }, paint: { 'line-color': '#FFFFFF', 'line-width': 2.4 } }, before);
+      m.on('click', 'nat-water', async (ev) => {
+        if (m.queryRenderedFeatures(ev.point).some((f) => f.layer.type === 'circle' || f.layer.id === 'ej')) return;   // a record or the pilot score on top wins
+        const by = new Map(ev.features.map((f) => [f.properties.k, f.properties]));
+        const at = [...by.values()].sort((a, b) => b.o - a.o).slice(0, 12);                                             // smallest area first
+        waterHere = (await Promise.all(at.map(async (p) => { const d = await county(p.f.split(',')[0]), x = d.water.find((r) => r.pwsid === p.k); return x && { k: p.k, f: p.f, hb: p.hb, name: x.name }; }))).filter(Boolean);
+        if (waterHere.length) openWater(waterHere[0].k, waterHere[0].f);
+      });
+      document.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('[data-nwk]'); if (b) openWater(b.dataset.nwk, b.dataset.nwf); });
     }
     m.addLayer({ id: 'nat-cty', type: 'circle', source: 'nat-cty', paint: {
       'circle-color': ['step', ['get', 'high'], '#33505E', 5, '#A87A70', 25, '#EE7D67'],
@@ -244,15 +293,17 @@
       const x = d[kind].find((r) => String(r[key]) === String(p.k)); if (x) card(x, byFips[p.f] || d);
     };
     m.on('click', 'nat-fac', pick('fac', facCard)); m.on('click', 'nat-mines', pick('mines', mineCard)); m.on('click', 'nat-tri', pick('tri', triCard));
-    for (const id of ['nat-cty', 'nat-fac', 'nat-mines', 'nat-tri', 'nat-ej']) {
+    for (const id of ['nat-cty', 'nat-fac', 'nat-mines', 'nat-tri', 'nat-ej', 'nat-water']) {
       m.on('mouseenter', id, () => (m.getCanvas().style.cursor = 'pointer')); m.on('mouseleave', id, () => (m.getCanvas().style.cursor = ''));
     }
     m.on('moveend', refresh);
     $l().insertAdjacentHTML('beforeend', `<p class="eyebrow natsep">EVERY US COUNTY · FEDERAL RECORDS</p>
       ${[['nat-cty', 'Counties (zoomed out)', n(idx.length)], ['nat-fac', 'EPA-regulated sites', n(meta.stats.epa.listed)], ['nat-mines', 'Mines', n(meta.stats.mines.mines)], ['nat-tri', 'Toxic release reporters', n(meta.stats.tri.facilities)]]
         .concat(useTiles && meta.tiles.ej ? [['nat-ej', 'Neighborhoods: Open EJ Score', n(meta.stats.ej.block_groups)]] : [])
+        .concat(useTiles && meta.tiles.water ? [['nat-water', 'Drinking water service areas', n(meta.tiles.features && meta.tiles.features.water)]] : [])
         .map(([id, name, c]) => `<label><input type="checkbox" data-nat="${id}" ${layerOn[id] ? 'checked' : ''}>${e(name)} <span class="count">${c}</span><span class="tag">national</span></label>`).join('')}
       ${useTiles && meta.tiles.ej ? `<div class="ejlegend">${EJ_COLORS.map((c, i) => `<span><i style="background:${c}"></i>${i * 20}–${i * 20 + 20}</span>`).join('')}</div>` : ''}
+      ${useTiles && meta.tiles.water ? `<div class="ejlegend">${['no health-based violations, 5 yrs', '1 to 4', '5 or more'].map((t, i) => `<span><i style="background:${WATER_COLORS[i]}"></i>${t}</span>`).join('')}<span>dashed edge: EPA’s estimate</span></div>` : ''}
       <p class="muted-s">${useTiles ? 'Zoom in for every site (the most serious show first) and for neighborhood colors.' : 'Zoom in to see sites.'} Data built ${e(meta.built)}.</p>`);
     $l().addEventListener('change', (ev) => { const id = ev.target.dataset.nat; if (!id) return; layerOn[id] = ev.target.checked; refresh(); });
     refresh();
@@ -264,7 +315,18 @@
     if (!(await NAT.load())) return;
     addLayers();
   };
-  NAT.flyTo = async (f) => { await NAT.load(); const c = byFips[f]; if (c) T.map.jumpTo({ center: [c.lon, c.lat], zoom: Math.max(8.2, 11.5 - Math.log2(Math.max(c.radius_km, 5) / 5)) }); };
+  let focusWater = null;                    // a system opened from its county page: go to its area instead of the whole county
+  NAT.flyTo = async (f) => { await NAT.load(); const c = byFips[f], w = focusWater; focusWater = null;
+    if (w && w.f === f) {
+      const [lon, lat, size] = w.x.area;
+      T.map.jumpTo({ center: [lon, lat], zoom: Math.min(13, Math.max(TILE_Z + 0.5, Math.log2(360 / Math.max(size, 0.002)) - 0.5)) });
+      layerOn['nat-water'] = true; const cb = document.querySelector('[data-nat="nat-water"]'); if (cb) cb.checked = true;
+      waterHere = []; await refresh(); waterCard(w.x, [c], []);
+      // on a phone the card scrolls into view; here the area itself was asked for, so go back up to the map
+      if (window.innerWidth <= 760) T.map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (c) T.map.jumpTo({ center: [c.lon, c.lat], zoom: Math.max(8.2, 11.5 - Math.log2(Math.max(c.radius_km, 5) / 5)) }); };
 
   // ------------------------------------------------------------ Open EJ Score (national) ----
   // Our own open formula, NOT EPA's EJScreen. Built per Census block group by collector/national.py.
@@ -317,7 +379,8 @@
     const facRow = (x) => `<li data-t="${e((x.name + ' ' + (x.city || '')).toLowerCase())}"><button type="button" data-nf="${e(x.frs)}"><span>${e(x.name)} <span class="muted-s">${e(x.city || '')}${x.active ? '' : ' · inactive'}</span></span><span class="count ${x.level === 2 ? 'hot' : ''}">${x.level ? (x.level === 2 ? 'high' : 'flag') : x.penalties_5y ? usd(x.penalties_5y) : x.qtrs_nc ? n(x.qtrs_nc) + ' qtrs' : ''}</span></button></li>`;
     const mineRow = (x) => `<li data-t="${e((x.name + ' ' + (x.operator || '')).toLowerCase())}"><button type="button" data-nm="${e(x.id)}"><span>${e(x.name)} <span class="muted-s">${e(x.operator || '')}${x.operator_person ? ' (individual, as named in MSHA records)' : ''} · ${e(x.status || '')}</span></span><span class="count">${n(x.citations)} citations</span></button></li>`;
     const triRow = (x) => `<li data-t="${e((x.name + ' ' + (x.parent || '')).toLowerCase())}"><button type="button" data-nt="${e(x.tri)}"><span>${e(x.name)} <span class="muted-s">${x.parent ? 'parent: ' + e(x.parent) : ''}</span></span><span class="count">${lbs(x.lbs)}</span></button></li>`;
-    const waterRow = (x) => `<li data-t="${e(x.name.toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${x.population ? n(x.population) + ' people · ' : ''}${e(x.source || '')} · ${e(x.pwsid)}</span></span><span class="count ${x.health_last5 ? 'hot' : ''}">${n(x.health_last5)} health-based (5 yrs) · ${n(x.violations)} violations, all years</span></li>`;
+    const areaOn = !!(meta.tiles && meta.tiles.water), mapped = d.water.filter((x) => x.area).length;
+    const waterRow = (x) => `<li data-t="${e(x.name.toLowerCase())}">${areaOn && x.area ? `<button type="button" data-nw="${e(x.pwsid)}" title="See its service area on the map">` : ''}<span><b>${e(x.name)}</b> <span class="muted-s">${x.population ? n(x.population) + ' people · ' : ''}${e(x.source || '')} · ${e(x.pwsid)}</span></span><span class="count ${x.health_last5 ? 'hot' : ''}">${n(x.health_last5)} health-based (5 yrs) · ${n(x.violations)} violations, all years</span>${areaOn && x.area ? '</button>' : ''}</li>`;
     el.innerHTML = `<div class="fp-wrap prose wide">
       <div class="fp-crumb"><a href="#">Home</a> / <a href="#map">Map</a> / <span>${e(place(c))}</span></div>
       <header><p class="eyebrow">COUNTY · FIPS ${e(f)} · FEDERAL RECORDS</p><h1 class="serif">${e(place(c))}</h1>
@@ -330,7 +393,7 @@
       <article><h2>EPA-regulated sites (${n(d.fac.length)})</h2><p class="muted-s">Active sites, plus closed sites with any enforcement on record. ${n(k.epa_sites - k.epa_listed)} closed sites with nothing on record are counted but not listed.</p>${table(d.fac, '', facRow, 'nl-fac')}</article>
       <article><h2>Mines (${n(d.mines.length)})</h2>${table(d.mines, '', mineRow, 'nl-mine')}</article>
       <article><h2>Toxic release reporters (${n(d.tri.length)})</h2><p class="muted-s">Self-reported to EPA for ${e(meta.sources.tri.year)}. Parent companies as reported.</p>${table(d.tri, '', triRow, 'nl-tri')}</article>
-      <article><h2>Drinking water (${n(d.water.length)})</h2><p class="muted-s">Active community water systems serving this county, most health-based violations first.</p>${table(d.water, '', waterRow, 'nl-water')}</article>
+      <article><h2>Drinking water (${n(d.water.length)})</h2><p class="muted-s">Active community water systems serving this county, most health-based violations first.${areaOn && mapped ? ` ${mapped === d.water.length ? 'Tap one' : `EPA’s map has a service area for ${n(mapped)} of ${n(d.water.length)}: tap one of those`} to see the area it serves.` : ''}</p>${table(d.water, '', waterRow, 'nl-water')}</article>
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         <li>✓ EPA-regulated sites, compliance, enforcement and penalties (ECHO)</li><li>✓ Mines, operators, controllers and safety citations (MSHA)</li>
         <li>✓ Toxic releases and reported parent companies (TRI)</li><li>✓ Community drinking-water systems and violations (SDWIS)</li>
@@ -352,6 +415,7 @@
       const go = (find, card) => { location.hash = '#map/c/' + f; setTimeout(() => card(find, c), 400); };
       const a = ev.target.closest('[data-nf]'); if (a) return go(d.fac.find((x) => x.frs === a.dataset.nf), facCard);
       const b = ev.target.closest('[data-nm]'); if (b) return go(d.mines.find((x) => x.id === b.dataset.nm), mineCard);
+      const w = ev.target.closest('[data-nw]'); if (w) { focusWater = { f, x: d.water.find((x) => x.pwsid === w.dataset.nw) }; location.hash = '#map/c/' + f; return; }
       const t = ev.target.closest('[data-nt]'); if (t) return go(d.tri.find((x) => x.tri === t.dataset.nt), triCard);
     };
   };
