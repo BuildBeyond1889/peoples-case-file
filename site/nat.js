@@ -425,6 +425,12 @@
   const famLink = (key, name) => `<a href="#company/${e(key)}">${e(name)}</a>`;
   const rowsOf = (t) => (t && t.cols ? t.rows.map((r) => obj(t.cols, r)) : t || []);
   const cplace = (f) => (byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '');
+  // MSHA often spells one operator several ways under the same ID: one entry per ID, under the spelling on most mines.
+  function opsOf(d) {
+    const by = new Map();
+    for (const o of d.operators || []) { const x = by.get(String(o.id)); if (!x) by.set(String(o.id), { ...o, top: o.mines, other: [] }); else { x.mines += o.mines; if (o.mines > x.top) { x.other.push(x.name); x.name = o.name; x.top = o.mines; } else x.other.push(o.name); } }
+    return [...by.values()].sort((a, b) => b.mines - a.mines);
+  }
   function companyPart(d) {
       const t = d.totals, states = (t.states || []).join(', ');
       const mines = rowsOf(d.mines), past = rowsOf(d.past), facs = rowsOf(d.facilities);
@@ -443,7 +449,8 @@
         head = isC ? `MINE CONTROLLER · MSHA ID ${e(d.id)}` : `MINE OPERATOR · MSHA ID ${e(d.id)}`;
         lede = `MSHA lists ${e(d.name)} as the current ${isC ? 'controller' : 'operator'} of ${n(t.mines)} mine${t.mines === 1 ? '' : 's'} (${n(t.active)} active) in ${n((t.states || []).length)} state${(t.states || []).length === 1 ? '' : 's'} (${e(states)}) and ${n(t.counties)} counties. MSHA has issued those mines ${n(t.citations)} citations over the years (${n(t.sig_sub)} significant and substantial, ${n(t.last5)} in the last 5 years), with ${usd(t.proposed)} in proposed penalties and ${usd(t.paid)} paid. These totals are each mine’s whole record, including years under earlier ${isC ? 'controllers' : 'operators'}: they are linked to these mines, not all to this company.`;
         strip = [[n(t.mines), 'mines now'], [n(t.active), 'active'], [n((t.states || []).length), 'states'], [n(t.citations), 'citations, all years'], [n(t.last5), 'citations, 5 yrs'], [usd(t.paid), 'penalties paid']];
-        body = `${isC && d.operators && d.operators.length ? `<article><h2>Operating companies (${n(d.operators.length)})</h2><p class="muted-s">The companies MSHA lists as running this controller’s mines now.</p><ul class="mines-list">${d.operators.map((o) => `<li><span>${o.mines > 1 ? famLink('o-' + o.id, o.name) : e(o.name)} <span class="muted-s">MSHA operator ${e(o.id)}</span></span><span class="count">${n(o.mines)} mine${o.mines === 1 ? '' : 's'}</span></li>`).join('')}</ul></article>` : ''}
+        const ops = opsOf(d);
+        body = `${isC && ops.length ? `<article><h2>Operating companies (${n(ops.length)})</h2><p class="muted-s">The companies MSHA lists as running this controller’s mines now, one per MSHA ID.</p><ul class="mines-list">${ops.map((o) => `<li><span>${o.mines > 1 ? famLink('o-' + o.id, o.name) : e(o.name)} <span class="muted-s">MSHA operator ${e(o.id)}${o.other.length ? ' · also written ' + o.other.slice(0, 4).map(e).join('; ') + (o.other.length > 4 ? ` and ${n(o.other.length - 4)} more ways` : '') : ''}</span></span><span class="count">${n(o.mines)} mine${o.mines === 1 ? '' : 's'}</span></li>`).join('')}</ul></article>` : ''}
           <article><h2>Mines now (${n(mines.length)})</h2><p class="muted-s">Active first, then by citations.</p>${table(mines, '', mineLi, 'cf-mine-' + d.kind[0])}</article>
           ${isC && past.length ? `<article><h2>Mines it controlled before (${n(d.past_total)})</h2><p class="muted-s">From MSHA’s controller history, most recent first. Dates as MSHA records them; a blank date is unknown, not ongoing.</p>${table(past, '', pastLi, 'cf-past-' + d.kind[0])}</article>` : ''}`;
       }
@@ -541,18 +548,39 @@
     if (m.lda) li.push(`<li><span><b>Lobbying:</b> ${[ly(m.lda.in_house) && 'own reported spending ' + ly(m.lda.in_house), ly(m.lda.firms) && 'paid to outside firms ' + ly(m.lda.firms)].filter(Boolean).join('; ')} <span class="muted-s">(${n(m.lda.clients)} client registration${m.lda.clients === 1 ? '' : 's'}; own spending already includes outside firms; may not be all of it)</span></span></li>`);
     return `<article><h2>Money and influence across the family</h2><ul class="mines-list">${li.join('')}</ul><p class="muted-s">Each record counted once, from the company pages above; each page shows the details and why it matched.</p></article>`;
   }
+  // The relationship graph (graph.js): the loaded records of one company, plus its corporate family files.
+  async function graphData(key) {
+    let d = await famGet(key); if (!d) return null;
+    if (d.company && d.company.lead !== key) d = (await famGet(d.company.lead)) || d;
+    const parts = [d];
+    if (d.company) for (const m of d.company.members) if (m.key !== d.kind[0] + '-' + d.id) { const x = await famGet(m.key); if (x) parts.push(x); }
+    return { parts, fams: await famFiles(parts) };
+  }
+  async function famFiles(parts) {
+    const ids = [...new Set(parts.flatMap((p) => ((p.corporate || {}).families || []).map((f) => f.id)))].slice(0, 4);
+    return (await Promise.all(ids.map((i) => famGet('f-' + i)))).filter(Boolean);
+  }
+  async function drawGraph(el, parts) {
+    const box = el.querySelector('#relgraph'); if (!box || !window.TPCGraph) return;
+    const H = { e, n, title, lbs, rowsOf, opsOf, cap: (s) => s.charAt(0).toUpperCase() + s.slice(1), county: (f) => (byFips[f] ? `<a class="btn" href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : ''),
+      src: (k) => { const s = meta.sources[k]; return s ? `<a href="${e(s.url)}" target="_blank" rel="noopener">${e(s.title)}</a>, pulled ${e((s.pulled || '').slice(0, 10))}` : ''; } };
+    try { window.TPCGraph.mount(box, { parts, fams: await famFiles(parts) }, graphData, H); } catch (err) { console.error(err); box.remove(); }   // the page works without it
+  }
+  const GRAPH = '<article id="relgraph"></article>';
   async function renderFamily(key, el, d) {
     el.innerHTML = `<div class="fp-wrap prose wide">
       <div class="fp-crumb"><a href="#">Home</a> / <span>Corporate family</span></div>
       <header><p class="eyebrow">CORPORATE FAMILY${d.lei ? ' · LEI ' + e(d.lei) : ''}${d.cik ? ' · SEC CIK ' + e(d.cik) : ''}</p><h1 class="serif">${e(d.name || 'Corporate family')}</h1>
       <p class="lede2">${n(d.members.length)} company pages on The People’s Case are tied to ${e(d.name || 'this company')} through the global company register (GLEIF) or its SEC filings: as the company itself, a subsidiary its annual report names, or a mine operator whose mines its mine-safety exhibit lists.</p></header>
       <div class="btns">${d.lei ? `<a class="btn" href="https://search.gleif.org/#/record/${e(d.lei)}" target="_blank" rel="noopener">GLEIF record ↗</a>` : ''}${d.cik ? `<a class="btn" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${e(d.cik)}" target="_blank" rel="noopener">SEC filings ↗</a>` : ''}</div>
+      ${GRAPH}
       <article><h2>Companies in this family (${n(d.members.length)})</h2><ul class="mines-list">${d.members.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">tied through ${m.via.map(e).join(' and ')}${m.lei ? ' · LEI ' + e(m.lei) : ''}${m.sec ? ' · CIK ' + e(m.sec) : ''}</span></span></li>`).join('')}</ul>
       <p class="muted-s">Each company page says exactly why it is tied here. A parent and its subsidiaries are separate companies, each responsible for its own records.</p></article>
       ${familyMoneyHtml(d.money)}
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine(Object.keys(d.sources || {}))}
     </div>`;
+    drawGraph(el, [d]);
   }
   const famGet = async (k) => { try { return await natJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
   const maybeHtml = (d) => d.maybe && d.maybe.length ? `<article><h2>Possibly the same company, not joined (${n(d.maybe.length)})</h2><p class="muted-s">Same or nearly the same name, but nothing in the records confirms it, so these stay separate until checked. Never treat these as the same company.</p><ul class="mines-list">${d.maybe.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">${m.why.map(e).join(' · ')}</span></span></li>`).join('')}</ul></article>` : '';
@@ -574,6 +602,7 @@
       <div class="fp-crumb"><a href="#">Home</a> / <span>Company</span></div>
       <header><p class="eyebrow">${one ? P.head : 'COMPANY · ' + n(parts.length) + ' FEDERAL RECORDS JOINED'}</p><h1 class="serif">${e(d.name)}</h1><p class="lede2">${one ? P.lede : `Federal records for ${e(d.name)} in ${n(new Set(parts.flatMap((x) => x.totals.states || [])).size)} states: ${parts.map((x) => x.kind === 'parent' ? `${n(x.totals.facilities)} facilities that report it as their parent company to EPA` : `${n(x.totals.mines)} mines MSHA lists it as ${x.kind === 'controller' ? 'controlling' : 'operating'}`).join(', ')}.${parts.some((x) => x.kind === 'controller') && parts.some((x) => x.kind === 'operator') ? ' Mines it both controls and operates appear in both lists, so don’t add them up.' : ''}`}</p></header>
       ${one ? `<div class="statstrip">${P.strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>` : ''}
+      ${GRAPH}
       ${joined}
       ${ps.map((p, i) => one ? p.body : `<section id="${e('cp-' + parts[i].kind[0] + '-' + parts[i].id)}" class="cpart"><p class="eyebrow" style="margin-top:28px">${p.head}</p><h2 class="serif">${e(parts[i].name)}</h2><p>${p.lede}</p>
         <div class="statstrip">${p.strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>${p.body}</section>`).join('')}
@@ -591,6 +620,7 @@
       const tmp = document.createElement('ul'); tmp.innerHTML = r[0].map(r[1]).join('');
       ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
       const more = document.getElementById(tg.dataset.filter + '-more'); if (more) more.hidden = !!v; };
+    drawGraph(el, parts);
   };
 
   // ------------------------------------------------------------ search ----
