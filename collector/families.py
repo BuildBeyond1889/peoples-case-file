@@ -35,13 +35,28 @@ def slug(name):
 
 
 def history(path):
-    """Company controllers' past mines from MSHA's controller/operator history: {controller_id: [row, ...]}."""
-    out = defaultdict(list)
+    """MSHA's controller/operator history: ({controller_id: [row, ...]} for company controllers, {operator_id: [row, ...]})."""
+    ctl, op = defaultdict(list), defaultdict(list)
     for r in N.zip_rows(path, lambda n: n.lower().endswith('.txt'), '|'):
-        if (r.get('CONTROLLER_TYPE') or '').upper() == 'PERSON' or not r.get('CONTROLLER_ID'):
-            continue
-        out[r['CONTROLLER_ID']].append(r)
-    return out
+        if r.get('OPERATOR_ID'):
+            op[r['OPERATOR_ID']].append(r)
+        if (r.get('CONTROLLER_TYPE') or '').upper() != 'PERSON' and r.get('CONTROLLER_ID'):
+            ctl[r['CONTROLLER_ID']].append(r)
+    return ctl, op
+
+
+def stints(rows, who):
+    """{mine_id: (since, [[from, to], ...])} for one company: when its current stint at each mine began, and any
+    earlier ones. MSHA writes 01/01/1950 when it has no start date; N.iso makes that None (unknown), never a guess."""
+    since, ended = {}, defaultdict(set)
+    for r in rows:
+        m, a, b = r.get('MINE_ID'), N.iso(r.get(who + '_START_DT')), (r.get(who + '_END_DT') or '').strip()
+        if b:
+            ended[m].add((a, N.iso(b)))
+        else:
+            since[m] = min(filter(None, (since.get(m), a)), default=None)
+    return {m: (since.get(m), [list(x) for x in sorted(ended.get(m, ()), key=lambda x: (x[1] or '', x[0] or ''))])
+            for m in set(since) | set(ended)}
 
 
 def family_money(ms):
@@ -113,10 +128,13 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
                 par[slug(x[T['parent']])].append((f, st, x))
                 names['p-' + slug(x[T['parent']])] = x[T['parent']]
                 variants['p-' + slug(x[T['parent']])].add(x[T['parent']])
-    hist = {}
+    hist, op_hist = {}, {}
     p_hist = os.path.join(cache, 'ControllerOperatorHistory.zip')
     if os.path.exists(p_hist):
-        hist = history(p_hist)
+        hist, op_hist = history(p_hist)
+    when = {'c-' + k: stints(hist.get(k, ()), 'CONTROLLER') for k in ctl}
+    when.update({'o-' + k: stints(op_hist.get(k, ()), 'OPERATOR') for k in op})
+    began = lambda key, mine: when.get(key, {}).get(mine, (None, []))
     out_dir = os.path.join(nat, 'fam')
     shutil.rmtree(out_dir, ignore_errors=True)       # no stale pages from an earlier run
     os.makedirs(out_dir)
@@ -216,36 +234,46 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
         stats[key[0]] += 1
         keys.add(key)
 
+    def before(hrows, who, now):
+        """Mines a company no longer has, newest end first, one row per stint."""
+        out, seen = [], set()
+        for h in sorted(hrows, key=lambda h: N.iso(h.get(who + '_END_DT')) or '', reverse=True):
+            k = (h.get('MINE_ID'), N.iso(h.get(who + '_START_DT')))
+            if k[0] in now or k in seen:
+                continue
+            seen.add(k)
+            out.append({'id': k[0], 'name': N.clean(h.get('MINE_NAME')), 'fips': mine_fips.get(k[0]), 'from': k[1],
+                        'to': N.iso(h.get(who + '_END_DT')), 'status': h.get('MINE_STATUS') or None})
+            if who == 'CONTROLLER':
+                out[-1]['operator'] = N.clean(h.get('OPERATOR_NAME'))
+        return out
+
+    def dated(rows, me, other, idcol, col):
+        """Each mine row plus when this company's stint began, its earlier stints there, and when the other side's began."""
+        return [dict(r, since=began(me, r['id'])[0], earlier=began(me, r['id'])[1] or None,
+                     **{col: began(other + str(r[idcol]), r['id'])[0]}) for r in rows]
+
     for cid, rows in ctl.items():
         rows.sort(key=lambda r: (r['status'] != 'Active', -(r['citations'] or 0)))
-        now = {r['id'] for r in rows}
-        past = []
-        for h in hist.get(cid, []):
-            if h.get('MINE_ID') in now:
-                continue
-            past.append({'id': h.get('MINE_ID'), 'name': N.clean(h.get('MINE_NAME')), 'fips': mine_fips.get(h.get('MINE_ID')),
-                         'from': N.iso(h.get('CONTROLLER_START_DT')), 'to': N.iso(h.get('CONTROLLER_END_DT')),
-                         'operator': N.clean(h.get('OPERATOR_NAME')), 'operator_person': 1 if N.is_person(h.get('OPERATOR_NAME')) else 0,
-                         'status': h.get('MINE_STATUS') or None})
-        seen, past_u = set(), []
-        for p in sorted(past, key=lambda p: p['to'] or '', reverse=True):
-            if (p['id'], p['from']) not in seen:
-                seen.add((p['id'], p['from']))
-                past_u.append(p)
+        past_u = before(hist.get(cid, []), 'CONTROLLER', {r['id'] for r in rows})
+        for p in past_u:
+            p['operator_person'] = 1 if N.is_person(p['operator']) else 0
         ops = defaultdict(int)
         for r in rows:
             if real_id(r['operator_id']) and not r['operator_person']:
                 ops[(r['operator_id'], r['operator'])] += 1
         write('c-' + cid, {'kind': 'controller', 'id': cid, 'name': names['c-' + cid], 'as_of': meta['built'], 'sources': src_m,
-                           'totals': mine_totals(rows), 'mines': rows, 'past': past_u[:500], 'past_total': len(past_u),
+                           'totals': mine_totals(rows), 'mines': dated(rows, 'c-' + cid, 'o-', 'operator_id', 'op_since'), 'past': past_u[:500], 'past_total': len(past_u),
                            'operators': [{'id': k[0], 'name': k[1], 'mines': v} for k, v in sorted(ops.items(), key=lambda kv: -kv[1])]})
     for oid, rows in op.items():
         if len(rows) < 2:                 # a one-mine operator: that mine's card and county page already say everything
             stats['o_single'] += 1
             continue
         rows.sort(key=lambda r: (r['status'] != 'Active', -(r['citations'] or 0)))
+        past_u = before(op_hist.get(oid, []), 'OPERATOR', {r['id'] for r in rows})
         write('o-' + oid, {'kind': 'operator', 'id': oid, 'name': names['o-' + oid], 'as_of': meta['built'], 'sources': src_m,
-                           'totals': mine_totals(rows), 'mines': rows})
+                           'totals': mine_totals(rows), 'mines': dated(rows, 'o-' + oid, 'c-', 'controller_id', 'ctl_since'),
+                           'past': past_u[:500], 'past_total': len(past_u)})
     for pid, items in par.items():
         facs = []
         for f, st, x in items:

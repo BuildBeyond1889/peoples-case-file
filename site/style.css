@@ -323,3 +323,5 @@ button.rg-n{cursor:pointer}button.rg-n:hover{background:#171B22}.rg-n b{font-wei
 .rg-more{min-height:40px;border:1px dashed var(--line2);border-radius:9px;background:transparent;color:#9CC6D8;font:inherit;font-size:13px;cursor:pointer}
 .rg.nar{display:flex;flex-direction:column;gap:18px;padding-left:12px}.rg-sub{padding-left:22px}
 .rg-key{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted)}.rg-key i{display:inline-block;width:26px;border-top:2px solid #4C6573;vertical-align:middle;margin-right:6px}.rg-key i.weak{border-top-style:dashed;border-color:#5A6270}
+.rg-f{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0 4px;font-size:13px;color:var(--muted)}.rg-f select{min-height:40px;max-width:100%;margin-left:6px;padding:6px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--ink);font:14px var(--sans)}
+.rg-f button,.rg-said button{border:0;background:none;color:#9CC6D8;font:inherit;cursor:pointer;text-decoration:underline;min-height:36px;padding:0}.rg-said:empty{display:none}

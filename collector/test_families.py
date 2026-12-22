@@ -48,6 +48,28 @@ class Families(unittest.TestCase):
                 d[t] = [dict(zip(d[t]['cols'], r)) for r in d[t]['rows']]
         return d
 
+    def test_dates(self):
+        """Start dates and earlier stints from MSHA's history; the 1950 stand-in is unknown; no individual's name or ID gets through."""
+        cols = ['CONTROLLER_ID', 'CONTROLLER_NAME', 'CONTROLLER_START_DT', 'CONTROLLER_END_DT', 'CONTROLLER_TYPE', 'MINE_ID', 'MINE_NAME',
+                'MINE_STATUS', 'OPERATOR_ID', 'OPERATOR_NAME', 'OPERATOR_START_DT', 'OPERATOR_END_DT']
+        rows = [['C1', 'Coal Co LLC', '03/01/1990', '', 'COMPANY', '1', 'Mine 1', 'Active', 'O1', 'Op A LLC', '05/01/2001', ''],
+                ['C1', 'Coal Co LLC', '03/01/1990', '', 'COMPANY', '1', 'Mine 1', 'Active', 'O8', 'Old Op Inc', '03/01/1990', '05/01/2001'],
+                ['C1', 'Coal Co LLC', '01/01/1980', '01/01/1985', 'COMPANY', '1', 'Mine 1', 'Active', 'O8', 'Old Op Inc', '01/01/1980', '01/01/1985'],
+                ['C1', 'Coal Co LLC', '01/01/1950', '', 'COMPANY', '4', 'Mine 4', 'Abandoned', 'O2', 'Op B Inc', '01/01/1950', ''],
+                ['P7', 'Mary Roe', '01/01/1990', '01/01/1995', 'PERSON', '9', 'Mine 9', 'Abandoned', 'O1', 'Op A LLC', '01/01/1990', '01/01/1995']]
+        with zipfile.ZipFile(os.path.join(self.d, 'ControllerOperatorHistory.zip'), 'w') as z:
+            z.writestr('h.txt', '\n'.join('|'.join(r) for r in [cols] + rows))
+        with mock.patch.object(families.privacy, 'load_suppressions', return_value=[]):
+            families.build(self.d, self.d)
+        c = {m['id']: m for m in self.page('c-C1')['mines']}
+        self.assertEqual((c['1']['since'], c['1']['earlier'], c['1']['op_since']), ('1990-03-01', [['1980-01-01', '1985-01-01']], '2001-05-01'))
+        self.assertEqual((c['4']['since'], c['4']['op_since']), (None, None))
+        self.assertIsNone(c['3']['since'])                             # not in the history at all: unknown
+        o = self.page('o-O1')
+        self.assertEqual([(p['id'], p['from'], p['to']) for p in o['past']], [('9', '1990-01-01', '1995-01-01')])
+        self.assertEqual({m['id']: m['ctl_since'] for m in o['mines']}, {'1': '1990-03-01', '2': None})
+        self.assertNotIn('Roe', open(os.path.join(self.d, 'fam', 'o-O1.json')).read())
+
     def test_pages(self):
         with mock.patch.object(families.privacy, 'load_suppressions', return_value=[]):
             st = families.build(self.d, self.d)
