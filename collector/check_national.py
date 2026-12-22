@@ -109,6 +109,19 @@ def check(nat, prev_meta=None, today=None):
                 hits['email' if EMAIL.search(row[2]) else 'phone'].append('search')
     except FileNotFoundError:
         probs.append('search.json missing')
+    lp = os.path.join(nat, 'links.json')
+    if os.path.exists(lp):            # the link index (collector/links.py): companies only, no contact details
+        import national
+        lk = json.load(open(lp, encoding='utf-8'))
+        ids = {x['id'] for x in lk['nodes']}
+        if any(x['id'][0] in 'co' and x['id'][1] == '-' and national.is_person(x['name']) for x in lk['nodes']):
+            probs.append('links.json: an MSHA name that looks like an individual')
+        if any(x['a'] not in ids or x['b'] not in ids for x in lk['edges']):
+            probs.append('links.json: a link to a company that is not in it')
+        for v in strings(lk):
+            if EMAIL.search(v) or PHONE.search(v):
+                hits['email' if EMAIL.search(v) else 'phone'].append('search')
+                break
     fam = os.path.join(nat, 'fam')
     if os.path.isdir(fam):            # company family pages (collector/families.py)
         import national

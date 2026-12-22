@@ -40,7 +40,7 @@
     for (const p of parts) for (const r of (p.corporate || {}).sec_reports || []) {
       const own = p.corporate.sec && p.corporate.sec.cik === r.cik; if (own) continue;   // the company's own filing
       add({ id: 'cik-' + r.cik, g: 'sec', name: r.name || 'CIK ' + r.cik, sub: `lists ${pl(H, r.mines, 'mine', 'mines')}`, url: r.url, urlName: 'annual report', src: ['sec_ex'], weak: !r.most,
-        text: [`Its annual report’s mine-safety exhibit (Exhibit 95) lists ${H.n(r.mines)} of this company’s mines${r.of ? `, which has ${H.n(r.of)} active` : ''}.`, r.most ? '' : 'A few shared mines (a sale, a swap, or a contractor reporting where it works) do not make it an owner.'] });
+        text: [`Its annual report’s mine-safety exhibit (Exhibit 95) lists ${H.n(r.mines)} of this company’s mines${r.of ? ` (it has ${H.n(r.of)} active)` : ''}.`, r.most ? '' : 'A few shared mines (a sale, a swap, or a contractor reporting where it works) do not make it an owner.'] });
     }
 
     // mines: who controls, who runs
@@ -201,6 +201,7 @@
           ${left ? `<div class="rg-c">${left}</div>` : ''}
           <div class="rg-c rg-mid"><div class="rg-n center" data-id="center"><b>${e(M.center.name)}</b><span>${trail.length ? '' : 'this page'}</span></div>${nar ? (sel ? '' : `<div class="rg-p">${panel(null)}</div>`) : `<div class="rg-p" aria-live="polite">${panel(sel)}</div>`}</div>
           <div class="rg-c">${col(2)}</div>${third ? `<div class="rg-c">${third}</div>` : ''}</div>
+        ${H.paths ? `<p><a class="btn" href="#path/${e(M.center.key)}">How is it connected to another company?</a></p>` : ''}
         <p class="rg-key"><span><i></i>current record</span><span><i class="weak"></i>past, out of date, or indirect</span></p>`;
       lines();
     }

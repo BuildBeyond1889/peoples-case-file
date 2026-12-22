@@ -23,6 +23,7 @@ import companies  # noqa: E402
 import corporate  # noqa: E402
 import money  # noqa: E402
 import lda as LDA  # noqa: E402
+import links  # noqa: E402
 
 
 def real_id(v):
@@ -156,7 +157,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
         c = list(rows[0])
         return {'cols': c, 'rows': [[r.get(k) for k in c] for r in rows]}
 
-    sup, keys = privacy.load_suppressions(), set()
+    sup, keys, pages = privacy.load_suppressions(), set(), {}
     # Phase C step 2: which pages are one company (companies.py, the engine's legal-name rules)
     nodes = {}
     for cid, rows in ctl.items():
@@ -226,6 +227,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
                     stats['sup:' + sid] += c
             if not box:
                 return
+        pages[key] = links.light(obj)
         for k in ('mines', 'past', 'facilities'):
             if k in obj:
                 obj[k] = table(obj[k])
@@ -329,6 +331,14 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
     s['rows'] = [r for r in s['rows'] if r[0] != 'family'] + fam_rows
     with open(sp, 'w', encoding='utf-8') as fh:
         json.dump(s, fh, separators=(',', ':'), ensure_ascii=False)
+    def scrub(ms):
+        for fname in ('county.json', 'family.json'):
+            for sid, c in privacy.apply_suppressions(ms, fname, sup).items():
+                stats['sup:' + sid] += c
+
+    lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None)
+    with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
+        json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine_no_page': stats['o_single'],
                         'parents': stats['p'], 'built': meta['built'],
                         'corporate_pages': stats['f'], 'pages_with_lei_or_sec': stats['corp'],
@@ -338,6 +348,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None):
                         'with_federal_awards': mstats.get('usas', 0), 'with_pac': mstats.get('fec', 0), 'with_lobbying': mstats.get('lda', 0),
                         'joined_pages': stats['joined'], 'companies_joined': len({g['lead'] for g in groups.values()}),
                         'pages_with_possible_matches': len(maybe), 'join_rule': companies.ALGO,
+                        'links': len(lk['edges']), 'linked_nodes': len(lk['nodes']),
                         'suppressions_applied': {k[4:]: v for k, v in stats.items() if k.startswith('sup:')}}
     with open(os.path.join(nat, 'meta.json'), 'w', encoding='utf-8') as fh:
         json.dump(meta, fh, separators=(',', ':'), ensure_ascii=False)

@@ -563,7 +563,7 @@
   async function drawGraph(el, parts) {
     const box = el.querySelector('#relgraph'); if (!box || !window.TPCGraph) return;
     const H = { e, n, title, st: (f) => (byFips[f] ? byFips[f].state : undefined), state: (s) => STATES[s] || s, lbs, rowsOf, opsOf, cap: (s) => s.charAt(0).toUpperCase() + s.slice(1), county: (f) => (byFips[f] ? `<a class="btn" href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : ''),
-      src: (k) => { const s = meta.sources[k]; return s ? `<a href="${e(s.url)}" target="_blank" rel="noopener">${e(s.title)}</a>, pulled ${e((s.pulled || '').slice(0, 10))}` : ''; } };
+      src: srcRef, paths: !!(meta.families && meta.families.links) };
     try { window.TPCGraph.mount(box, { parts, fams: await famFiles(parts) }, graphData, H); } catch (err) { console.error(err); box.remove(); }   // the page works without it
   }
   const STATES = Object.fromEntries('AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming,PR Puerto Rico,VI U.S. Virgin Islands,GU Guam,AS American Samoa,MP Northern Mariana Islands'.split(',').map((x) => [x.slice(0, 2), x.slice(3)]));
@@ -622,6 +622,26 @@
       ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
       const more = document.getElementById(tg.dataset.filter + '-more'); if (more) more.hidden = !!v; };
     drawGraph(el, parts);
+  };
+
+  // ------------------------------------------------------------ how two companies are connected (path.js) ----
+  const srcRef = (k) => { const s = meta.sources[k]; return s ? `<a href="${e(s.url)}" target="_blank" rel="noopener">${e(s.title)}</a>, pulled ${e((s.pulled || '').slice(0, 10))}` : ''; };
+  let linkIx = null;
+  async function pages() { if (!searchRows) { try { searchRows = (await natJSON('nat/search.json')).rows; } catch (err) { searchRows = []; } } return searchRows; }
+  NAT.renderPath = async (a, b, el) => {
+    await initReady;
+    el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading the links between companies…</p></div>';
+    const ok = (k) => (/^[copf]-[a-z0-9-]+$/i.test(k || '') ? k : null);
+    try { if (!(await NAT.load())) throw new Error('no data'); linkIx = linkIx || window.TPCPath.index(await natJSON('nat/links.json')); } catch (err) {
+      el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><h1 class="serif">Not available right now</h1><p>The list of links between companies didn’t load. Try again in a few minutes.</p><p><a href="#">Home</a></p></div>'; return; }
+    const what = { controller: 'MSHA controller', operator: 'mine operator', parent: 'parent company (TRI)', family: 'corporate family' }, by = new Map(), rows = await pages();
+    for (const r of rows) if (r[4]) { by.set(r[4], { key: r[5] || r[4], name: r[2] }); }
+    const lead = (k) => (ok(k) && by.has(k) ? by.get(k).key : null);
+    window.TPCPath.render(el, linkIx, lead(a), lead(b), { e, n, src: srcRef, label: (k) => by.get(k),
+      companies: async (q) => { const v = q.toLowerCase(), seen = new Set();
+        return rows.filter((r) => r[4] && (r[2] || '').toLowerCase().includes(v)).sort((x, y) => (y[2].toLowerCase().startsWith(v) - x[2].toLowerCase().startsWith(v)) || y[3].length - x[3].length)
+          .filter((r) => { const k = r[5] || r[4]; return seen.has(k) ? false : seen.add(k); }).slice(0, 12)
+          .map((r) => ({ key: r[5] || r[4], name: r[2], what: `${what[r[0]] || ''} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}` })); } });
   };
 
   // ------------------------------------------------------------ search ----
