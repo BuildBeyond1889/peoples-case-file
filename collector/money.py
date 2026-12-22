@@ -13,6 +13,10 @@ Rules (the engine's, tpc-match-1.0, same as corporate.py):
     record putting the company in a state the page is tied to (its mines or facilities, or SEC/GLEIF), and only if
     that record matches pages of one company only. A company can have several registrations under its legal name in
     one state (SAM UEIs, LDA client IDs that are per lobbying firm, a federal and a non-federal PAC): all are shown.
+  - One looser step, lobbying only (approved Dec 21 2026): a client named without any legal form ("General Dynamics")
+    is tied to the one company in a shared state whose legal name is that name plus a form ("General Dynamics Corp").
+    Governments and tribes are left out, a name that could be a person's is only compared with toxic-release parent
+    companies, and the page says the report left the form off.
   - SAM.gov's parent link (USAspending recipient_parent_uei) is an official ID link: recipients that name a matched
     UEI as their parent are listed as such ("SAM.gov names it as parent"), never merged into the page.
   - No individuals: assistance to individuals, lobbyists' names, PAC treasurers and individual donors are not read.
@@ -334,6 +338,53 @@ def match(nodes, corp, index, company_of):
     return {key: [h for h in hs if len(seen[h[0]]) == 1] for key, hs in hits.items()}
 
 
+_FORMS = set(EN.FORMS) | set(EN.FORMS.values())
+GOVERNMENT = re.compile(r'(?i)\b(county|counties|city|town|township|village|borough|parish|municipal\w*|state of|commonwealth|tribes?|tribal|'
+                        r'nation|indians?|pueblo|district|authority|universit\w*|college|schools?|port of|department|commission|board)\b')
+
+
+def stem(key):
+    """A legal key without the legal form at its end: 'general dynamics corp' -> 'general dynamics', 'merck and co inc' -> 'merck'."""
+    t = key.split()
+    n = len(t)
+    while t and t[-1] in _FORMS:
+        t.pop()
+    if len(t) < n and t and t[-1] == 'and':
+        t.pop()
+    return ' '.join(t)
+
+
+def short_name(name):
+    """The key of a client name that carries no legal form and isn't a government's, else None."""
+    k = EN.legal_key(AFFILIATES.sub('', name or ''))
+    return k if k and stem(k) == k and not GOVERNMENT.search(name) else None
+
+
+def match_short(nodes, corp, lda, company_of):
+    """{page key: [(client id, the page's legal key, shared states)]} for clients whose report leaves off the legal form."""
+    full, exact = defaultdict(list), defaultdict(list)
+    for key, n in nodes.items():
+        ps = page_states(n, corp.get(key) or {})
+        for k in {EN.legal_key(x) for x in n['names'] if x} - {''}:
+            exact[k].append(ps)
+            if stem(k) and stem(k) != k:
+                full[stem(k)].append((key, k, ps))
+    out = defaultdict(list)
+    for cid, e in lda.items():
+        k = short_name(e['name'])
+        st = {s for s in (e['state'], e['ppb']) if s}
+        if not k or k not in full or any(st & ps for ps in exact.get(k, [])):   # the same name exactly always wins
+            continue
+        hits = [(key, lk, st & ps) for key, lk, ps in full[k] if st & ps]
+        if len({company_of(key) for key, _, _ in hits}) != 1 or len({lk for _, lk, _ in hits}) != 1:
+            continue
+        person = LDA._person(e['name'])
+        for key, lk, s in hits:
+            if not person or key.startswith('p-'):
+                out[key].append((cid, lk, sorted(s)))
+    return out
+
+
 def link(nodes, corp, groups, usas=None, fec=None, lda=None):
     company_of = lambda k: groups[k]['lead'] if k in groups else k  # noqa: E731
     out = defaultdict(dict)
@@ -417,11 +468,13 @@ def link(nodes, corp, groups, usas=None, fec=None, lda=None):
                 stats['fec'] += 1
     if lda:
         idx = _index(lda.items(), lambda e: [AFFILIATES.sub('', e['name'] or '')], lambda e: [e['state'], e['ppb']])
-        for key, hs in match(nodes, corp, idx, company_of).items():
+        exact, short = match(nodes, corp, idx, company_of), match_short(nodes, corp, lda, company_of)
+        for key in sorted(set(exact) | set(short)):
             got = []
-            for cid, k, st in hs:
+            for cid, k, st, same in [(*h, True) for h in exact.get(key, [])] + [(*h, False) for h in short.get(key, [])]:
                 e = dict(lda[cid])
-                e['why'] = [f'same legal name ({k!r}) as the client', 'the lobbying report places the client in ' + ', '.join(st)]
+                e['why'] = [f'same legal name ({k!r}) as the client' if same else
+                            f'same name as {k!r}, but the report leaves off the legal form (such as Inc or Corp)', 'the lobbying report places the client in ' + ', '.join(st)]
                 e['url'] = f'https://lda.gov/filings/public/filing/search/?client_id={cid}'
                 got.append(e)
             if got:

@@ -154,7 +154,7 @@ def site_companies(nat):
     companies), minus any name that is also an individual's in the mine records."""
     cols = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))['cols']
     M, T = ({c: i for i, c in enumerate(cols[k])} for k in ('mines', 'tri'))
-    companies, people = set(), set()
+    companies, people, parents = set(), set(), set()
     d = os.path.join(nat, 'c')
     for f in sorted(os.listdir(d)):
         with open(os.path.join(d, f), encoding='utf-8') as fh:
@@ -162,8 +162,12 @@ def site_companies(nat):
         for x in c.get('mines') or []:
             for k in ('controller', 'operator'):
                 (people if x[M[k + '_person']] else companies).add(x[M[k]])
-        companies.update(x[T['parent']] for x in c.get('tri') or [])
-    companies = {_key(n) for n in companies if n} - {_key(n) for n in people if n} - {''}
+        parents.update(x[T['parent']] for x in c.get('tri') or [])
+    people = {_key(n) for n in people if n}
+    # A report may leave off the "Inc" or "Corp": also toxic-release parent companies without it (money.match_short).
+    import money
+    short = {money.stem(_key(n)) for n in parents if n}
+    companies = ({_key(n) for n in companies | parents if n} | {k for k in short if not money.GOVERNMENT.search(k)}) - people - {''}
     if not companies:                      # never thin the stored rows because the county files were missing
         raise SystemExit(f'no company names found in {nat}')
     return companies
@@ -172,7 +176,8 @@ def site_companies(nat):
 def prune(cache, companies=()):
     """Rewrite the stored rows without clients that look like private individuals (we only match companies) and
     without duplicate copies of a filing. A client with no company word in its name ("Abbott Laboratories") is kept only
-    when it is exactly the legal name of a company already on the site (`companies`, from site_companies). Run before the copy is uploaded."""
+    when it is the legal name of a company already on the site (`companies`, from site_companies).
+    Run before the copy is uploaded."""
     d = os.path.join(cache, 'lda')
     dropped = 0
     for f in sorted(os.listdir(d)):

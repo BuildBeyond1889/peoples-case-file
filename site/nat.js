@@ -458,7 +458,7 @@
       const iss = (meta && meta.lda_issues) || {};
       parts.push(`<h3>Federal lobbying (Lobbying Disclosure Act reports)</h3>
         <p class="muted-s">What lobbying firms reported being paid by this company, or what it reported spending when it lobbies with its own staff (amounts rounded to $10,000; reports under $5,000 give no amount). A company’s own figure already includes what it pays outside firms, so the two are not added together. Calendar years.</p>
-        <p class="muted-s"><b>This may not be all of it.</b> Only registrations with the same legal name and a matching state are shown. Reports filed under another name, by an affiliate, or from an office in another state (often Washington, DC) are not counted here.</p>
+        <p class="muted-s"><b>This may not be all of it.</b> Only registrations with the same legal name and a matching state are shown. When a report leaves off the “Inc” or “Corp”, it is shown only if one company here fits, and the match says so. Reports filed under another name, by an affiliate, or from an office in another state (often Washington, DC) are not counted here.</p>
         ${[...cl.values()].map((c) => `<div class="mrec"><p><b>${ext(c.url, e(c.name))}</b> <span class="muted-s">${c.in_house ? 'lobbies in-house' : 'hires lobbying firms'} · ${e(c.state || c.ppb || '')}</span>${why(c.why)}</p>
           <p>${Object.entries(c.years).map(([y, v]) => `${e(y)}: ${v.amt ? big(v.amt) : 'no amount'} <span class="muted-s">(${n(v.reports)} report${v.reports === 1 ? '' : 's'}${v.under_5k ? `, ${n(v.under_5k)} under $5,000 or none given` : ''})</span>`).join(' · ')}</p>
           ${c.firms.length ? `<p class="muted-s">Firms: ${c.firms.map(([f, v]) => `${e(f)}${v ? ' (' + big(v) + ')' : ''}`).join(' · ')}</p>` : ''}
@@ -466,7 +466,7 @@
           ${c.latest ? `<p class="muted-s">${ext(c.latest, 'Latest report ↗')}</p>` : ''}</div>`).join('')}`);
     }
     return `<article class="money"><h2>Money and influence: federal awards, PAC, lobbying</h2>${parts.join('')}
-      <p class="muted-s">Each record is tied to this page by the same legal name plus the record placing the company in a state where it has records, and only when it fits one company. All amounts are as the government publishes them. Money is not wrongdoing: these are public records of who is paid and who pays to be heard.</p></article>`;
+      <p class="muted-s">Each record is tied to this page by the same legal name (a lobbying report may leave off the “Inc” or “Corp”) plus the record placing the company in a state where it has records, and only when it fits one company. All amounts are as the government publishes them. Money is not wrongdoing: these are public records of who is paid and who pays to be heard.</p></article>`;
   }
   function familyMoneyHtml(m) {
     if (!m) return '';

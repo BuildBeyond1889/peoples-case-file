@@ -112,9 +112,11 @@ class MoneyLink(unittest.TestCase):
         import tempfile
         rows = [[u, 'Q1', 2025, 'first_quarter', '2025-04-01', 9, 'DOE STRATEGIES', i, name, 'IL', 'IL', False, 9.0, None, [], 'u']
                 for i, (u, name) in enumerate([('a', 'ABBOTT LABORATORIES'), ('b', 'JOHN DOE'), ('c', 'Pat Roe'),
-                                               ('d', 'Abbott Laboratories and its subsidiaries'), ('e', 'ABBOTT')])]
+                                               ('d', 'Abbott Laboratories and its subsidiaries'), ('e', 'ABBOTT'),
+                                               ('f', 'BOEING'), ('g', 'Adams County'), ('h', 'Vance Terminal')])]
         meta = {'cols': {'mines': ['controller', 'controller_person', 'operator', 'operator_person'], 'tri': ['parent']}}
-        county = {'mines': [['John Doe', 1, 'Acme Coal LLC', 0]], 'tri': [['ABBOTT LABORATORIES'], ['JOHN DOE'], [None]]}
+        county = {'mines': [['John Doe', 1, 'Vance Terminal Inc', 0]],
+                  'tri': [['BOEING CO'], ['ADAMS COUNTY CO'], ['ABBOTT LABORATORIES'], ['JOHN DOE'], [None]]}
         with tempfile.TemporaryDirectory() as t:
             for d in ('lda', 'c', 'empty/c'):
                 os.makedirs(os.path.join(t, d))
@@ -128,9 +130,24 @@ class MoneyLink(unittest.TestCase):
                 L.site_companies(os.path.join(t, 'empty'))
             keep = L.site_companies(t)
             self.assertNotIn('john doe', keep)                     # an individual in the mine records is never kept
-            self.assertEqual(L.prune(t, keep), 3)
+            self.assertEqual(L.prune(t, keep), 5)
             with open(p, encoding='utf-8') as fh:
-                self.assertEqual([json.loads(x)[0] for x in fh], ['a', 'd'])
+                self.assertEqual([json.loads(x)[0] for x in fh], ['a', 'd', 'f'])
+
+    def test_lobbying_report_without_the_legal_form(self):
+        self.assertEqual([M.stem(M.EN.legal_key(x)) for x in ('General Dynamics Corp.', 'Merck & Co., Inc.', 'Acme', 'YKK Corp of America')],
+                         ['general dynamics', 'merck', 'acme', 'ykk corp of america'])
+        page = lambda name, st: {'names': {name}, 'states': {st}}  # noqa: E731
+        nodes = {'p-gd': page('GENERAL DYNAMICS CORP', 'VA'), 'p-ti': page('TWIN INC', 'WV'), 'p-tl': page('TWIN LLC', 'WV'),
+                 'p-e': page('EXACT', 'OH'), 'p-ei': page('EXACT INC', 'OH'), 'c-ad': page('Adams County Co', 'CO'),
+                 'o-jd': page('John Doe Inc', 'KY'), 'c-ve': page('Vance Energy Inc', 'WV')}
+        cl = {i: {'id': i, 'name': n, 'state': st, 'ppb': None, 'years': {}} for i, n, st in [
+            (1, 'GENERAL DYNAMICS', 'VA'), (2, 'General Dynamics', 'TX'), (3, 'TWIN', 'WV'), (4, 'EXACT', 'OH'),
+            (5, 'ADAMS COUNTY', 'CO'), (6, 'JOHN DOE', 'KY'), (7, 'Vance Energy', 'WV'), (8, 'GENERAL DYNAMICS LLC', 'VA')]}
+        out, _ = M.link(nodes, {}, {}, lda=cl)
+        self.assertEqual({k: [c['id'] for c in v['lda']] for k, v in out.items()}, {'p-gd': [1], 'p-e': [4], 'c-ve': [7]})
+        self.assertIn('leaves off the legal form', out['p-gd']['lda'][0]['why'][0])
+        self.assertNotIn('leaves off', out['p-e']['lda'][0]['why'][0])
 
     def test_fiscal_years(self):
         import datetime as dt
