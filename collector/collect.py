@@ -35,6 +35,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import privacy  # noqa: E402  (D2/D6 publication rules)
+import national  # noqa: E402  (newer_version: which row of EPA's permit file is current)
 import source_holds  # noqa: E402  (D9 source holds)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -840,8 +841,8 @@ def npdes_enrich(facilities):
     for r in stream_csv(z, 'ICIS_PERMITS.csv'):
         pid = r.get('EXTERNAL_PERMIT_NMBR')
         if pid in want:
-            v = _int(r.get('VERSION_NMBR')) or 0
-            if pid not in permits or v >= permits[pid]['_v']:
+            v = _int(r.get('VERSION_NMBR')) or 0          # 0 = the current permit; 1, 2, 3 ... = past ones
+            if national.newer_version(v, permits[pid]['_v'] if pid in permits else None):
                 code = r.get('PERMIT_STATUS_CODE') or ''
                 permits[pid] = {'_v': v, 'id': pid, 'status_code': code, 'status': PERMIT_STATUS.get(code, code or 'unknown'),
                                 'expiration': msha_date(r.get('EXPIRATION_DATE')), 'issued': msha_date(r.get('ISSUE_DATE')),

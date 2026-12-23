@@ -5,7 +5,7 @@
 
 - every county file parses and has the columns meta.json declares
 - no person-contact column, and no e-mail address or phone number anywhere in the published files
-- no future dates; coordinates are numbers in range
+- no future dates (except water-permit end dates, at most 11 years ahead); coordinates are numbers in range
 - row counts did not drop more than 10% against the previous build (when its meta.json is given)
 - active privacy suppressions are applied (a suppressed record or field is not present)
 Prints counts and file names only, never record values.
@@ -53,7 +53,7 @@ def check(nat, prev_meta=None, today=None):
     items = privacy.load_suppressions()
     keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid'}
     totals = {k: 0 for k in keys}
-    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': []}
+    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': []}
     files = 0
     for r in idx['rows']:
         p = os.path.join(nat, 'c', r[0] + '.json')
@@ -73,7 +73,10 @@ def check(nat, prev_meta=None, today=None):
                     hits['columns'].append(r[0])
                     break
                 o = dict(zip(cols, row))
-                for v in strings(row):
+                for q in o.get('permits') or [] if kind == 'fac' else []:      # end dates may lie ahead, but only so far
+                    if len(q) != 4 or q[1] not in ('EFF', 'ADC', 'EXP') or (q[3] or '') > str(int(today[:4]) + 11) + today[4:]:
+                        hits['permits'].append(r[0])
+                for v in strings([x for c, x in o.items() if c != 'permits'] if kind == 'fac' else row):
                     if isinstance(v, str):
                         if EMAIL.search(v):
                             hits['email'].append(r[0])

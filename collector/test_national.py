@@ -182,6 +182,14 @@ class PublishCheck(unittest.TestCase):
         for word in ('email', 'phone', 'future'):
             self.assertIn(word, probs)
 
+    def test_permit_end_dates_may_lie_ahead_but_not_absurdly(self):
+        i, r, bad = N.FAC_COLS.index('permits'), self.row(), self.row()
+        r[i], bad[i] = [['KY1', 'EFF', '2026-01-01', '2030-12-31']], [['KY1', 'EFF', None, '2999-01-01']]
+        self.county('00001', [r])
+        self.assertEqual(C.check(self.d, today='2026-12-19'), [])
+        self.county('00001', [bad])
+        self.assertTrue(any('permits' in p for p in C.check(self.d, today='2026-12-19')))
+
     def test_big_drop_blocked(self):
         prev = {'stats': {'epa': {'listed': 2000}}}
         self.assertTrue(any('dropped' in p for p in C.check(self.d, prev, today='2026-12-19')))

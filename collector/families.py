@@ -302,7 +302,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                          'epa': None if not sx else {'level': sx[F['level']], 'flags': [fl if isinstance(fl, str) else fl for fl in (sx[F['flags']] or [])],
                                                      'qtrs_nc': sx[F['qtrs_nc']], 'formal_5y': sx[F['formal_5y']],
                                                      'penalties_5y': sx[F['penalties_5y']], 'status': sx[F['status']],
-                                                     'readings_over_limits': sum(e['exceedances'] for e in (sx[F['dmr']] or [])) if 'dmr' in F else None}})
+                                                     'readings_over_limits': sum(e['exceedances'] for e in (sx[F['dmr']] or [])) if 'dmr' in F else None,
+                                                     'permits': sx[F['permits']] if 'permits' in F else None}})
         facs.sort(key=lambda r: -(r['lbs'] or 0))
         ep = [r['epa'] for r in facs if r['epa']]
         tot = {'facilities': len(facs), 'states': sorted({r['state'] for r in facs}), 'counties': len({r['fips'] for r in facs}),

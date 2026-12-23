@@ -40,6 +40,7 @@ SOURCES = {
     'cenpop': ('Census 2020 centers of population, block groups', 'https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/CenPop2020_Mean_BG.txt'),
     'acs_c17002': ('Census ACS 5-year, C17002 ratio of income to poverty level (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-c17002.dat'),
     'npdes_eff': ('EPA ICIS-NPDES effluent violations (national discharge readings over limits)', 'https://echo.epa.gov/files/echodownloads/npdes_eff_downloads.zip'),
+    'npdes': ('EPA ICIS-NPDES permits (national water-discharge permits: status and dates)', 'https://echo.epa.gov/files/echodownloads/npdes_downloads.zip'),
     'cws_areas': ('EPA community water system service area boundaries (national)', 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/Water_System_Boundaries/FeatureServer/0/query'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
@@ -58,7 +59,7 @@ PROGRAM_LABELS = {'A': 'Air', 'W': 'Water discharge', 'D': 'Drinking water', 'H'
 
 FAC_COLS = ['frs', 'name', 'lon', 'lat', 'city', 'active', 'major', 'programs', 'qtrs_nc', 'formal_5y', 'penalties_5y',
             'last_inspection', 'last_formal', 'snc', 'flags', 'level', 'naics', 'loc_ok', 'county_from',
-            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty', 'exceed_13q', 'dmr']
+            'informal_5y', 'status', 'history', 'water_health_5y', 'last_informal', 'last_penalty', 'exceed_13q', 'permits', 'dmr']      # dmr stays last
 MINE_COLS = ['id', 'name', 'lon', 'lat', 'kind', 'type', 'status', 'status_date', 'operator', 'operator_id', 'controller',
              'controller_id', 'controller_person', 'operators_ever', 'citations', 'sig_sub', 'last5', 'proposed', 'paid',
              'first_citation', 'last_citation', 'loc_ok', 'county_from', 'operator_person']
@@ -327,8 +328,9 @@ def silence_flags(r, water_health=None, today=None):
     return flags, level
 
 
-def epa_sites(path, cty, by_name, st_fips, water_health=None, eff=None):
+def epa_sites(path, cty, by_name, st_fips, water_health=None, eff=None, prm=None):
     water_health = water_health or {}
+    prm = prm or {}
     eff = eff or {}
     by_county, frs_fips, stats = defaultdict(list), {}, Counter()
     for r in zip_rows(path, lambda n: n.upper().endswith('.CSV')):
@@ -367,12 +369,62 @@ def epa_sites(path, cty, by_name, st_fips, water_health=None, eff=None):
             (r.get('FAC_3YR_COMPLIANCE_HISTORY') or '').replace(' ', '_') or None, wh,
             iso(r.get('FAC_DATE_LAST_INFORMAL_ACTION')), iso(r.get('FAC_DATE_LAST_PENALTY')),
             inum(r.get('CWA_13QTRS_EFFLNT_EXCEEDANCES')) or 0,
+            [prm[i] for i in dict.fromkeys((r.get('NPDES_IDS') or '').split()) if i in prm] or None,
             [eff[i] for i in (r.get('NPDES_IDS') or '').split() if i in eff] or None])
         stats['listed'] += 1
         stats['flagged'] += bool(flags)
         stats['high'] += level == 2
     log('EPA sites:', dict(stats))
     return by_county, frs_fips, dict(stats)
+
+
+# ------------------------------------------------------------------ water-discharge permits ----
+def permit_date(s, ahead=0):
+    """ISO date, or None if unreadable, before 1970, or more than `ahead` years from now (end dates lie in the future)."""
+    try:
+        d = dt.datetime.strptime((s or '').strip()[:10], '%m/%d/%Y').date().isoformat()
+    except ValueError:
+        return None
+    return d if '1970-01-01' <= d <= str(int(TODAY[:4]) + ahead) + TODAY[4:] else None
+
+
+def newer_version(v, old):
+    """EPA's permit file keeps every version of a permit: 0 is the current one; 1, 2, 3 ... are past ones, oldest first."""
+    return old is None or (old != 0 and (v == 0 or v > old))
+
+
+def permits(path):
+    """Individual water-discharge permits (ICIS-NPDES type NPD) from EPA's national permit file, current version only:
+    {permit ID: [ID, status, effective, end date]}. Status: EFF in force; ADC past its end date but kept in force while
+    renewal is pending; EXP expired. Terminated, denied and pending ones are left out, and so is coverage under general
+    permits. Permit names and addresses are not read."""
+    z = zipfile.ZipFile(path)
+    name = next(n for n in z.namelist() if n.upper().endswith('ICIS_PERMITS.CSV'))
+    best, rows = {}, 0
+    with z.open(name) as raw:
+        rd = csv.reader(io.TextIOWrapper(raw, encoding='latin-1', newline=''))
+        ix = {h.strip().upper(): i for i, h in enumerate(next(rd))}
+        i_id, i_v, i_t, i_s, i_a, i_b = (ix[k] for k in ('EXTERNAL_PERMIT_NMBR', 'VERSION_NMBR', 'PERMIT_TYPE_CODE', 'PERMIT_STATUS_CODE',
+                                                          'EFFECTIVE_DATE', 'EXPIRATION_DATE'))
+        for r in rd:
+            rows += 1
+            if len(r) < len(ix) or not r[i_v].isdigit():
+                continue
+            v, was = int(r[i_v]), best.get(r[i_id])
+            if newer_version(v, was and was[0]):
+                best[r[i_id]] = (v, r[i_t], r[i_s], r[i_a], r[i_b])
+    out = {k: [k, s, permit_date(a, 2), permit_date(b, 11)] for k, (v, t, s, a, b) in best.items() if t == 'NPD' and s in ('EFF', 'ADC', 'EXP')}
+    st = Counter(p[1] for p in out.values())
+    log(f'Water permits: {rows:,} rows; individual permits now: {dict(st)}')
+    return out, {'rows': rows, 'permits': len(out), 'in_force': st['EFF'], 'continued': st['ADC'], 'expired': st['EXP']}
+
+
+def permit_counts(listed):
+    """County totals; a permit shared by several sites counts once."""
+    ps = {p[0]: p for x in listed for p in x[-2] or []}.values()
+    year = (dt.date.fromisoformat(TODAY) + dt.timedelta(days=365)).isoformat()
+    return {'permits': len(ps), 'permits_continued': sum(1 for p in ps if p[1] == 'ADC'), 'permits_expired': sum(1 for p in ps if p[1] == 'EXP'),
+            'permits_ending_1y': sum(1 for p in ps if p[1] == 'EFF' and p[3] and TODAY <= p[3] <= year)}
 
 
 # ------------------------------------------------------------------ discharge readings over limits ----
@@ -970,6 +1022,10 @@ def main(argv):
     except Exception as e:
         log('Effluent download failed (discharge readings left out this run):', repr(e))
     try:
+        p['npdes'], src['npdes'] = download('npdes', SOURCES['npdes'][1], cache, max_age)
+    except Exception as e:
+        log('Water permit download failed (permits left out this run):', repr(e))
+    try:
         p['sdwa'], src['sdwa'] = download('sdwa', SOURCES['sdwa'][1], cache, max_age)
     except Exception as e:
         log('SDWA download failed (water systems left out this run):', repr(e))
@@ -987,7 +1043,16 @@ def main(argv):
     if areas:
         s_wt['mapped_area'] = len(cws & set(where))
     eff, s_eff = effluent(p['npdes_eff']) if 'npdes_eff' in p else ({}, {'error': 'not downloaded'})
-    fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health, eff)
+    prm, s_prm = {}, {'error': 'not downloaded'}
+    if 'npdes' in p:
+        try:
+            prm, s_prm = permits(p['npdes'])
+        except Exception as e:                   # an unreadable file leaves permits out, and the site then says nothing about them
+            log('Water permit file not readable (permits left out this run):', repr(e))
+            del src['npdes']
+    fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health, eff, prm)
+    s_prm['on_listed_sites'] = len({q[0] for rows in fac.values() for x in rows if x for q in x[-2] or []})
+    s_fac['water_permits'] = s_prm
     s_fac['discharge_readings'] = s_eff
     s_fac['sites_with_readings_over_limits'] = sum(1 for rows in fac.values() for x in rows if x and x[-1])
     mn, ctl_c, op_c, s_mn = mines(p['msha_mines'], p['msha_history'], p['msha_viol'], cty, st_fips, by_name)
@@ -1013,6 +1078,7 @@ def main(argv):
                   'epa_flagged': sum(1 for x in listed if x[14]), 'epa_high': sum(1 for x in listed if x[15] == 2),
                   'epa_over_limits': sum(1 for x in listed if x[-1]),
                   'epa_readings_over_limits': sum({e_['id']: e_['exceedances'] for x in listed if x[-1] for e_ in x[-1]}.values()),   # a permit shared by sites counts once
+                  **(permit_counts(listed) if prm else {}),
                   'epa_penalties_5y': shared_once(listed), 'epa_penalties_5y_site_sum': sum(x[10] for x in listed), 'mines': len(m), 'mines_active': sum(1 for x in m if x[6] == 'Active'),
                   'mine_citations': sum(x[14] for x in m), 'tri': len(t), 'tri_lbs': sum(x[9] for x in t),
                   'water_systems': len(w), 'water_health_last5': sum(x[7] for x in w),
@@ -1040,6 +1106,7 @@ def main(argv):
         'rules': {
             'epa_listed': 'Active sites, plus inactive sites with any enforcement, penalty or informal action on record. Inactive sites with nothing on record are counted, not listed.',
             'dmr': "Discharge readings over limits (fac column dmr): per water permit, the values the facility itself reported above its permit limit in the last 3 years (EPA ICIS-NPDES effluent violations, code E90), counted once per reported value, with EPA's exceedance %. Same Discharge Monitoring Reports as EPA's effluent charts.",
+            'permits': "Water-discharge permits (fac column permits: ID, status, effective date, end date): individual NPDES permits only, current version, from EPA ICIS-NPDES. EFF = in force, ADC = past its end date but kept in force while renewal is pending, EXP = expired in EPA's record. Coverage under general permits is not listed. An end date is not a public notice.",
             'flags': 'Flags are questions worth asking, with evidence, never accusations. Silence means problems on record with no response on record: warning letters and formal actions count as a response. Inspection flags only where there were problems to inspect (out of compliance 4+ of the last 12 quarters), and only for air, water-permit and hazardous-waste programs (EPA data does not reliably carry drinking-water site visits). High priority only while EPA still lists a violation, and for drinking-water-only sites only with a health-based violation.',
             'mines': 'Every mine MSHA lists. Citations: operator citations only, vacated citations excluded. Operators and controllers who are individuals (MSHA type PERSON, or a name with no company word) are shown only as named in MSHA records, labelled as individuals, and are not searchable.',
             'tri': 'Self-reported by the facility to EPA for the latest year available. Releases are legal unless they break a permit: amounts, not violations.',

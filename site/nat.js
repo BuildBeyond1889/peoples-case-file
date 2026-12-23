@@ -88,6 +88,23 @@
     ? `<p class="muted-s">Listed controller in MSHA records: ${e(m.controller)} (individual, as named in MSHA records)</p>`
     : `<p>Controlled by <b>${m.controller_id ? `<a href="#company/c-${e(m.controller_id)}">${e(m.controller)}</a>` : e(m.controller)}</b> <span class="muted-s">(MSHA controller ${e(m.controller_id || '')}${m.controller_id ? ' · every mine it controls, all states' : ''})</span></p>`) : '';
 
+  // Water-discharge permits (EPA ICIS-NPDES, individual permits): [ID, status, effective, end date]. An end date is not a public notice.
+  const day = (add) => new Date(Date.now() + add * 864e5).toISOString().slice(0, 10);
+  const pmKind = (p) => p[1] === 'ADC' ? 'late' : p[1] === 'EXP' ? 'expired' : !p[3] ? 'ok' : p[3] < day(0) ? 'passed' : p[3] <= day(365) ? 'soon' : 'ok';
+  const pmText = (p) => ({ late: `end date passed${p[3] ? ' ' + e(p[3]) : ''}, still in force while renewal is pending`, expired: `expired${p[3] ? ' ' + e(p[3]) : ''} in EPA’s record`,
+    passed: `end date passed ${e(p[3])}; EPA’s record still says in force`, soon: `in force, ends ${e(p[3])}`, ok: p[3] ? `in force until ${e(p[3])}` : 'in force' }[pmKind(p)]);
+  const PM_NOTE = 'Renewing a permit normally includes a public notice and a comment period. An end date is only an early sign of one: ask the state agency for the actual notice.';
+  function permitHtml(x) {
+    if (!meta.sources.npdes || !(x.programs || '').includes('W')) return '';
+    if (!x.permits || !x.permits.length) return '<p class="muted-s">Water permit: no current individual permit in EPA’s file. It may be covered by a general permit, which we don’t list yet.</p>';
+    return `<h3 class="fp-sub" style="margin-top:18px">Water-discharge permit${x.permits.length === 1 ? '' : 's'}</h3><ul class="mines-list">${x.permits.map((p) => `<li><span><b>${e(p[0])}</b><br><span class="${pmKind(p) === 'expired' ? 'hot' : 'muted-s'}">${pmText(p)}</span>${p[2] ? ` <span class="muted-s">· this version took effect ${e(p[2])}</span>` : ''}</span></li>`).join('')}</ul>
+      ${x.permits.some((p) => pmKind(p) !== 'ok') ? `<p class="note">${PM_NOTE}</p>` : ''}`;
+  }
+  // One row per permit (a permit shared by several sites is listed once): ending soonest, then past the end date (oldest first), then the rest.
+  const PM_ORDER = { soon: 0, passed: 1, late: 1, expired: 2, ok: 3 };
+  const permitRows = (fac) => [...new Map(fac.flatMap((x) => (x.permits || []).map((p) => [p[0], { p, x }]))).values()]
+    .sort((a, b) => PM_ORDER[pmKind(a.p)] - PM_ORDER[pmKind(b.p)] || String(a.p[3] || '9').localeCompare(String(b.p[3] || '9')));
+
   // Discharge readings over limits (EPA ICIS-NPDES, last 3 years): same layout as the pilot's permit cards.
   const over = (v) => `${n(v)}% over`;
   function dmrHtml(x) {
@@ -110,10 +127,10 @@
       ${quarterStrip(x)}${x.qtrs_nc || x.status ? complianceNote(x) : ''}
       ${x.penalties_5y ? '<p class="note">Penalties are EPA’s 5-year total for this site. One enforcement action can cover several sites, so don’t add sites together.</p>' : ''}
       ${fl.length ? T.flagsHtml(fl, '', x.level === 2 ? 'high' : 'medium') : ''}
-      ${dmrHtml(x)}
+      ${permitHtml(x)}${dmrHtml(x)}
       <p class="muted-s">EPA programs: ${e(programs(x.programs))}${x.naics ? ' · industry code (NAICS) ' + e(x.naics) : ''}</p>
       <div class="btns"><a class="btn primary" href="${e(dfr(x.frs))}" target="_blank" rel="noopener">EPA facility report ↗</a>${frsBtn(x.frs)}<a class="btn" href="#county/${e(c.fips)}">${e(c.name)} page</a></div>
-      ${estNote(x)}${T.recordActions('facility', x.frs, x.name)}${srcLine(x.dmr ? ['echo', 'npdes_eff'] : ['echo'])}`);
+      ${estNote(x)}${T.recordActions('facility', x.frs, x.name)}${srcLine(['echo'].concat(x.permits ? ['npdes'] : [], x.dmr ? ['npdes_eff'] : []))}`);
   }
   function mineCard(x, c) {
     T.show(`<p class="eyebrow">MINE · ${e(x.kind.toUpperCase())} · ${e(place(c).toUpperCase())}</p><h2 class="serif">${e(x.name)}</h2>
@@ -358,6 +375,7 @@
     if (k.epa_high) s.push(`${n(k.epa_high)} of them have high-priority silence flags: violations still open with no enforcement response on record, or no inspection in over 5 years.`);
     if (k.epa_flagged > k.epa_high) s.push(`${n(k.epa_flagged - k.epa_high)} ${k.epa_high ? 'more have' : 'have'} lower-priority flags, such as repeated violations answered only with warning letters.`);
     if (k.epa_over_limits) s.push(`${pl(k.epa_over_limits, 'site', 'sites')} reported ${pl(k.epa_readings_over_limits, 'discharge reading', 'discharge readings')} over ${k.epa_over_limits === 1 ? 'its' : 'their'} water-permit limits in the last 3 years.`);
+    if (k.permits_ending_1y || k.permits_continued) s.push([k.permits_ending_1y ? `${pl(k.permits_ending_1y, 'water-discharge permit ends', 'water-discharge permits end')} within a year` : '', k.permits_continued ? `${pl(k.permits_continued, 'water-discharge permit is', 'water-discharge permits are')} past the end date but still in force while renewal is pending` : ''].filter(Boolean).join(', and ') + '.');
     if (k.mines) s.push(`MSHA lists ${n(k.mines)} mines here (${n(k.mines_active)} active), with ${n(k.mine_citations)} safety citations over the years.`);
     if (k.tri) s.push(`${n(k.tri)} facilities reported ${lbs(k.tri_lbs)} of toxic chemical releases in ${e(meta.sources.tri.year)} (on site, and sent elsewhere for disposal).`);
     if (k.ej_block_groups) s.push(k.ej_top_fifth ? `${pl(k.ej_top_fifth, 'neighborhood', 'neighborhoods')} (about ${n(k.ej_top_fifth_people)} people) ${k.ej_top_fifth === 1 ? 'is' : 'are'} in ${e(c.state)}’s top fifth on our Open EJ Score, which counts these records near where people live alongside income and age.` : `None of its ${pl(k.ej_block_groups, 'neighborhood', 'neighborhoods')} is in ${e(c.state)}’s top fifth on our Open EJ Score.`);
@@ -379,6 +397,8 @@
     try { d = await county(f); } catch (err) { el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><p class="flag">This county’s file didn’t load. Try again.</p></div>'; return; }
     const k = d.counts, flagged = d.fac.filter((x) => x.level > 0);
     const facRow = (x) => `<li data-t="${e((x.name + ' ' + (x.city || '')).toLowerCase())}"><button type="button" data-nf="${e(x.frs)}"><span>${e(x.name)} <span class="muted-s">${e(x.city || '')}${x.active ? '' : ' · inactive'}</span></span><span class="count ${x.level === 2 ? 'hot' : ''}">${x.level ? (x.level === 2 ? 'high' : 'flag') : x.penalties_5y ? usd(x.penalties_5y) : x.qtrs_nc ? n(x.qtrs_nc) + ' qtrs' : ''}</span></button></li>`;
+    const pms = permitRows(d.fac);
+    const pmRow = ({ p, x }) => `<li data-t="${e((p[0] + ' ' + x.name + ' ' + (x.city || '')).toLowerCase())}"><button type="button" data-nf="${e(x.frs)}"><span>${e(x.name)} <span class="muted-s">${e(p[0])}${x.city ? ' · ' + e(x.city) : ''}</span></span><span class="count ${pmKind(p) === 'expired' ? 'hot' : ''}">${pmText(p)}</span></button></li>`;
     const mineRow = (x) => `<li data-t="${e((x.name + ' ' + (x.operator || '')).toLowerCase())}"><button type="button" data-nm="${e(x.id)}"><span>${e(x.name)} <span class="muted-s">${e(x.operator || '')}${x.operator_person ? ' (individual, as named in MSHA records)' : ''} · ${e(x.status || '')}</span></span><span class="count">${n(x.citations)} citations</span></button></li>`;
     const triRow = (x) => `<li data-t="${e((x.name + ' ' + (x.parent || '')).toLowerCase())}"><button type="button" data-nt="${e(x.tri)}"><span>${e(x.name)} <span class="muted-s">${x.parent ? 'parent: ' + e(x.parent) : ''}</span></span><span class="count">${lbs(x.lbs)}</span></button></li>`;
     const areaOn = !!(meta.tiles && meta.tiles.water), mapped = d.water.filter((x) => x.area).length;
@@ -393,26 +413,27 @@
       <article><h2>Silence flags (${n(flagged.length)})</h2><p class="muted-s">Questions worth asking the agency, not findings of wrongdoing. High priority first.</p>${table(flagged, '', facRow, 'nl-flag')}</article>
       ${d.ej.length ? `<article><h2>Neighborhoods: Open EJ Score (${n(d.ej.length)})</h2><p class="muted-s">Our own open formula, <b>not</b> EPA’s EJScreen. One score per Census block group, compared with the rest of ${e(c.state)}: records near where people live, plus income and age. It counts records near people, not exposure or illness; Census figures are estimates with margins of error. Highest first. <a href="#how-ej">How it works</a></p>${table(d.ej, '', (x) => ejRow(x, c.state), 'nl-ej')}</article>` : ''}
       <article><h2>EPA-regulated sites (${n(d.fac.length)})</h2><p class="muted-s">Active sites, plus closed sites with any enforcement on record. ${n(k.epa_sites - k.epa_listed)} closed sites with nothing on record are counted but not listed.</p>${table(d.fac, '', facRow, 'nl-fac')}</article>
+      ${meta.sources.npdes ? `<article><h2>Water-discharge permits (${n(pms.length)})</h2><p class="muted-s">Permits written for one facility, which can last at most 5 years before renewal. Ending within a year first, then those past their end date, oldest first. ${PM_NOTE} Coverage under general permits is not listed yet.</p>${table(pms, '', pmRow, 'nl-permit')}</article>` : ''}
       <article><h2>Mines (${n(d.mines.length)})</h2>${table(d.mines, '', mineRow, 'nl-mine')}</article>
       <article><h2>Toxic release reporters (${n(d.tri.length)})</h2><p class="muted-s">Self-reported to EPA for ${e(meta.sources.tri.year)}. Parent companies as reported.</p>${table(d.tri, '', triRow, 'nl-tri')}</article>
       <article><h2>Drinking water (${n(d.water.length)})</h2><p class="muted-s">Active community water systems serving this county, most health-based violations first.${areaOn && mapped ? ` ${mapped === d.water.length ? 'Tap one' : `EPA’s map has a service area for ${n(mapped)} of ${n(d.water.length)}: tap one of those`} to see the area it serves.` : ''}</p>${table(d.water, '', waterRow, 'nl-water')}</article>
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         <li>✓ EPA-regulated sites, compliance, enforcement and penalties (ECHO)</li><li>✓ Mines, operators, controllers and safety citations (MSHA)</li>
         <li>✓ Toxic releases and reported parent companies (TRI)</li><li>✓ Community drinking-water systems and violations (SDWIS)</li>
-        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, discharges over limits, toxic releases, mine citations, drinking water, income and age' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li><li>✗ State permits and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
+        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, discharges over limits, toxic releases, mine citations, drinking water, income and age' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li>${meta.sources.npdes ? '<li>✓ Water-discharge permits and their end dates (EPA; permits written for one facility only)</li>' : ''}<li>✗ ${meta.sources.npdes ? 'Mining, drilling, air and general permits' : 'State permits'}, and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
         <li>✗ State business registry, state campaign money: not connected yet</li></ul>
         <p class="muted-s">A blank here means “not collected”, never “clean”.</p></article>
       <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>
-      ${srcLine(['echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'cws_areas', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
+      ${srcLine(['echo', 'npdes', 'npdes_eff', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'cws_areas', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
     </div>`;
     el.oninput = (ev) => { const t = ev.target.closest('[data-filter]'); if (!t) return; const v = t.value.toLowerCase().trim(), ul = document.getElementById(t.dataset.filter);
-      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
+      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
       const tmp = document.createElement('ul'); tmp.innerHTML = rows[0].map(rows[1]).join('');
       ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
       const more = document.getElementById(id + '-more'); if (more) more.hidden = !!v; };
     el.onclick = (ev) => {
       const m = ev.target.closest('[data-more]');
-      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
+      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
         document.getElementById(id).innerHTML = rows[0].map(rows[1]).join(''); m.parentElement.remove(); return; }
       const go = (find, card) => { location.hash = '#map/c/' + f; setTimeout(() => card(find, c), 400); };
       const a = ev.target.closest('[data-nf]'); if (a) return go(d.fac.find((x) => x.frs === a.dataset.nf), facCard);
@@ -439,7 +460,9 @@
       const isC = d.kind === 'controller';
       const mineLi = (m) => `<li data-t="${e((m.name + ' ' + (m.operator || '') + ' ' + m.state).toLowerCase())}"><span><b>${e(m.name)}</b> <span class="muted-s">${e(m.kind || '')} · ${e(m.status || '')} · ${cplace(m.fips)} · MSHA ${e(m.id)}</span><br><span class="muted-s">${d.kind === 'controller' ? (m.operator ? `operated by ${m.operator_person ? e(m.operator) + ' (individual, as named in MSHA records)' : e(m.operator)}` : '') : (m.controller ? `controlled by ${famLink('c-' + m.controller_id, m.controller)}` : '')}</span></span><span class="count ${m.last5 ? 'hot' : ''}">${n(m.citations)} citations${m.last5 ? ` · ${n(m.last5)} in 5 yrs` : ''}</span></li>`;
       const pastLi = (m) => `<li data-t="${e((m.name || '').toLowerCase())}"><span><b>${e(m.name || 'Mine ' + m.id)}</b> <span class="muted-s">MSHA ${e(m.id)}${m.fips ? ' · ' + cplace(m.fips) : ''}${m.status ? ' · ' + e(m.status) : ''}</span><br><span class="muted-s">${isC ? 'controlled' : 'ran it'} ${e(m.from || 'date unknown')} to ${e(m.to || 'date unknown')}${m.operator ? ` · operator then: ${e(m.operator)}${m.operator_person ? ' (individual, as named in MSHA records)' : ''}` : ''}</span></span></li>`;
-      const facLi = (x) => { const p = x.epa; return `<li data-t="${e((x.name + ' ' + (x.city || '') + ' ' + x.state).toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${e(x.city || '')} · ${cplace(x.fips)}${x.frs ? ' · FRS ' + e(x.frs) : ''}</span><br><span class="muted-s">${p ? `${p.level === 2 ? '<span class="hot">high-priority silence flag</span> · ' : p.level ? 'silence flag · ' : ''}out of compliance ${n(p.qtrs_nc)} of 12 quarters · ${n(p.formal_5y)} formal action${p.formal_5y === 1 ? '' : 's'}, ${usd(p.penalties_5y)} penalties (5 yrs)${p.readings_over_limits ? ` · <span class="hot">${n(p.readings_over_limits)} discharge readings over limits</span> (3 yrs)` : ''}` : 'no EPA compliance record linked by ID'}${x.pfas ? ' · reports PFAS' : ''}</span></span><span class="count">${lbs(x.lbs)}</span></li>`; };
+      const pmShort = (ps) => { const c = (k) => (ps || []).filter((p) => k.includes(pmKind(p))).length, w = (m) => `water permit${m === 1 ? '' : 's'}`, a = c(['late', 'passed']), b = c(['soon']), x = c(['expired']);
+        return (b ? ` · ${n(b)} ${w(b)} ending within a year` : '') + (a ? ` · ${n(a)} ${w(a)} past the end date, still in force` : '') + (x ? ` · ${n(x)} ${w(x)} expired in EPA’s record` : ''); };
+      const facLi = (x) => { const p = x.epa; return `<li data-t="${e((x.name + ' ' + (x.city || '') + ' ' + x.state).toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${e(x.city || '')} · ${cplace(x.fips)}${x.frs ? ' · FRS ' + e(x.frs) : ''}</span><br><span class="muted-s">${p ? `${p.level === 2 ? '<span class="hot">high-priority silence flag</span> · ' : p.level ? 'silence flag · ' : ''}out of compliance ${n(p.qtrs_nc)} of 12 quarters · ${n(p.formal_5y)} formal action${p.formal_5y === 1 ? '' : 's'}, ${usd(p.penalties_5y)} penalties (5 yrs)${p.readings_over_limits ? ` · <span class="hot">${n(p.readings_over_limits)} discharge readings over limits</span> (3 yrs)` : ''}${pmShort(p.permits)}` : 'no EPA compliance record linked by ID'}${x.pfas ? ' · reports PFAS' : ''}</span></span><span class="count">${lbs(x.lbs)}</span></li>`; };
       let head, lede, strip, body;
       if (d.kind === 'parent') {
         head = 'PARENT COMPANY · AS REPORTED TO EPA (TOXICS RELEASE INVENTORY)';
