@@ -43,6 +43,7 @@
       d.fac = d.fac.map((r) => obj(meta.cols.fac, r)); d.mines = d.mines.map((r) => obj(meta.cols.mines, r));
       d.tri = d.tri.map((r) => obj(meta.cols.tri, r)); d.water = d.water.map((r) => obj(meta.cols.water, r));
       d.ej = meta.cols.ej && d.ej ? d.ej.map((r) => obj(meta.cols.ej, r)) : [];
+      d.coal = meta.cols.coal && d.coal ? d.coal.map((r) => obj(meta.cols.coal, r)) : [];
       const wn = Object.fromEntries(d.water.map((w) => [w.pwsid, w.name]));     // names for the EJ drinking-water line
       for (const x of d.ej) x.wn = wn;
       return d;
@@ -107,6 +108,12 @@
   const PM_ORDER = { soon: 0, passed: 1, late: 1, expired: 2, ok: 3 };
   const permitRows = (fac) => [...new Map(fac.flatMap((x) => (x.permits || []).map((p) => [p[0], { p, x }]))).values()]
     .sort((a, b) => PM_ORDER[pmKind(a.p)] - PM_ORDER[pmKind(b.p)] || String(a.p[3] || '9').localeCompare(String(b.p[3] || '9')));
+
+  // Coal mining permits (OSMRE GeoMine, sent in by the state programs; collector/coal_permits.py).
+  const CP = { active: 'active', inactive: 'inactive', revoked: 'revoked', abandoned: 'abandoned', none: 'no status given', interim: 'early permit (first years of the 1977 mining law, or before)', released: 'released: land reclaimed, bond returned' };
+  const cpName = (x) => x.withheld ? 'name not shown (may be an individual)' : x.name ? e(x.name) : 'no permit holder given';
+  const cpRow = (x) => `<li data-t="${e([x.permit, x.name, x.operator, x.mine, x.status].filter(Boolean).join(' ').toLowerCase())}"><span><b>${cpName(x)}</b> <span class="muted-s">permit ${e(x.permit)}${x.mine ? ' · ' + e(x.mine) : ''}${x.msha ? ' · MSHA ' + e(x.msha) : ''}</span>${x.operator ? `<br><span class="muted-s">other company on the permit: ${e(x.operator)}</span>` : ''}</span><span class="count ${x.status === 'revoked' ? 'hot' : ''}">${e(CP[x.status] || x.status)}${x.approved ? ' · approved ' + e(x.approved) : ''}</span></li>`;
+  const CP_NOTE = 'Listed as the federal surface-mining office (OSMRE) has them from the state program. States send updates at different speeds, so check with the state before relying on a status.';
 
   // Discharge readings over limits (EPA ICIS-NPDES, last 3 years): same layout as the pilot's permit cards.
   const over = (v) => `${n(v)}% over`;
@@ -418,25 +425,26 @@
       <article><h2>EPA-regulated sites (${n(d.fac.length)})</h2><p class="muted-s">Active sites, plus closed sites with any enforcement on record. ${n(k.epa_sites - k.epa_listed)} closed sites with nothing on record are counted but not listed.</p>${table(d.fac, '', facRow, 'nl-fac')}</article>
       ${meta.sources.npdes ? `<article><h2>Water-discharge permits (${n(pms.length)})</h2><p class="muted-s">Permits written for one facility, which can last at most 5 years before renewal. Ending within a year first, then those past their end date, oldest first. ${PM_NOTE} Coverage under general permits is not listed yet.</p>${table(pms, '', pmRow, 'nl-permit')}</article>` : ''}
       <article><h2>Mines (${n(d.mines.length)})</h2>${table(d.mines, '', mineRow, 'nl-mine')}</article>
+      ${(d.coal || []).length ? `<article><h2>Coal mining permits (${n(d.coal.length)})</h2><p class="muted-s">${n(k.coal_active || 0)} active, ${n(k.coal_revoked || 0)} revoked. Active first. ${CP_NOTE}</p>${table(d.coal, '', cpRow, 'nl-coal')}</article>` : ''}
       <article><h2>Toxic release reporters (${n(d.tri.length)})</h2><p class="muted-s">Self-reported to EPA for ${e(meta.sources.tri.year)}. Parent companies as reported.</p>${table(d.tri, '', triRow, 'nl-tri')}</article>
       <article><h2>Drinking water (${n(d.water.length)})</h2><p class="muted-s">Active community water systems serving this county, most health-based violations first.${areaOn && mapped ? ` ${mapped === d.water.length ? 'Tap one' : `EPA’s map has a service area for ${n(mapped)} of ${n(d.water.length)}: tap one of those`} to see the area it serves.` : ''}</p>${table(d.water, '', waterRow, 'nl-water')}</article>
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         <li>✓ EPA-regulated sites, compliance, enforcement and penalties (ECHO)</li><li>✓ Mines, operators, controllers and safety citations (MSHA)</li>
         <li>✓ Toxic releases and reported parent companies (TRI)</li><li>✓ Community drinking-water systems and violations (SDWIS)</li>
-        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, discharges over limits, toxic releases, mine citations, drinking water, income and age' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li>${meta.sources.npdes ? '<li>✓ Water-discharge permits and their end dates (EPA; permits written for one facility only)</li>' : ''}<li>✗ ${meta.sources.npdes ? 'Mining, drilling, air and general permits' : 'State permits'}, and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
-        <li>✗ State business registry, state campaign money: not connected yet</li></ul>
+        <li>${d.ej.length ? '✓ Neighborhood Open EJ Score: problem sites, discharges over limits, toxic releases, mine citations, drinking water, income and age' : '✗ Neighborhood Open EJ Score: no Census data for this county'}</li>${meta.sources.npdes ? '<li>✓ Water-discharge permits and their end dates (EPA; permits written for one facility only)</li>' : ''}${(d.coal || []).length ? '<li>✓ Coal mining permits (OSMRE, from the state program)</li>' : meta.sources.osmre ? `<li>${c.state === 'TN' ? '✗ Coal mining permits: the federal file’s map points for Tennessee are wrong, so they can’t be placed in a county; matched ones are on company pages' : '✗ Coal mining permits: the federal file lists none here'}</li>` : ''}<li>✗ ${meta.sources.npdes ? (meta.sources.osmre ? 'Non-coal mining, drilling, air and general permits' : 'Mining, drilling, air and general permits') : 'State permits'}, and public-comment alerts: not connected for this state yet${PILOT[f] ? ' (the pilot area has them)' : ''}</li>
+        <li>${regLine(c.state)}</li><li>✗ State campaign money: not connected yet</li></ul>
         <p class="muted-s">A blank here means “not collected”, never “clean”.</p></article>
       <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>
-      ${srcLine(['echo', 'npdes', 'npdes_eff', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'sdwa', 'cws_areas', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
+      ${srcLine(['echo', 'npdes', 'npdes_eff', 'msha_mines', 'msha_history', 'msha_viol', ...((d.coal || []).length ? ['osmre'] : []), 'tri', 'sdwa', 'cws_areas', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
     </div>`;
     el.oninput = (ev) => { const t = ev.target.closest('[data-filter]'); if (!t) return; const v = t.value.toLowerCase().trim(), ul = document.getElementById(t.dataset.filter);
-      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
+      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-coal': [d.coal || [], cpRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
       const tmp = document.createElement('ul'); tmp.innerHTML = rows[0].map(rows[1]).join('');
       ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
       const more = document.getElementById(id + '-more'); if (more) more.hidden = !!v; };
     el.onclick = (ev) => {
       const m = ev.target.closest('[data-more]');
-      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
+      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-coal': [d.coal || [], cpRow], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
         document.getElementById(id).innerHTML = rows[0].map(rows[1]).join(''); m.parentElement.remove(); return; }
       const go = (find, card) => { location.hash = '#map/c/' + f; setTimeout(() => card(find, c), 400); };
       const a = ev.target.closest('[data-nf]'); if (a) return go(d.fac.find((x) => x.frs === a.dataset.nf), facCard);
@@ -483,8 +491,11 @@
           ${past.length ? `<article><h2>Mines it ${isC ? 'controlled' : 'ran'} before (${n(d.past_total)})</h2><p class="muted-s">From MSHA’s ${isC ? 'controller' : 'operator'} history, most recent first. Dates as MSHA records them; a blank date is unknown, not ongoing.</p>${table(past, '', pastLi, 'cf-past-' + d.kind[0])}</article>` : ''}`;
       }
     const cover = d.kind === 'parent' ? 'Facilities that report this parent to EPA, with each one’s EPA compliance record and discharge readings (linked by EPA ID)' : 'Mines MSHA lists under this company, with citations and penalties (linked by MSHA ID)';
+    const coal = rowsOf(d.coal), cb = (d.coal && d.coal.by) || {};
+    const coalLi = (x) => cpRow(x).replace('</span><span class="count', `<br><span class="muted-s">${x.fips ? cplace(x.fips) : e(STATES[x.state] || x.state)} · ${x.via === 'mine' ? 'matched by MSHA mine ID' : 'matched by legal name and state'}</span></span><span class="count`);
+    if (coal.length) body += `<article><h2>Coal mining permits (${n(d.coal.total)})</h2><p class="muted-s">${Object.keys(CP).filter((s) => cb[s]).map((s) => `${n(cb[s])} ${e(CP[s].split(/[:(]/)[0].trim())}`).join(', ')}. Permits for mines this company ${d.kind === 'controller' ? 'controls' : 'runs'} now (the permit may be in another company’s name), and permits in its own legal name in states where it has records.${d.coal.total > coal.length ? ` The first ${n(coal.length)} are listed.` : ''} ${CP_NOTE}</p>${table(coal, '', coalLi, 'cf-coal-' + d.kind[0])}</article>`;
     body += corpHtml(d);
-    return { head, lede, strip, body, cover, rows: { ['cf-fac-' + d.kind[0]]: [facs, facLi], ['cf-mine-' + d.kind[0]]: [mines, mineLi], ['cf-past-' + d.kind[0]]: [past, pastLi] } };
+    return { head, lede, strip, body, cover, rows: { ['cf-fac-' + d.kind[0]]: [facs, facLi], ['cf-mine-' + d.kind[0]]: [mines, mineLi], ['cf-past-' + d.kind[0]]: [past, pastLi], ['cf-coal-' + d.kind[0]]: [coal, coalLi] } };
   }
   const lei = (x) => x && x.lei ? `<a href="https://search.gleif.org/#/record/${e(x.lei)}" target="_blank" rel="noopener">${e(x.name || x.lei)}</a> <span class="muted-s">LEI ${e(x.lei)}${x.country ? ' · ' + e(x.country) : ''}</span>` : '';
   const REASON = { 'non consolidating': 'no company consolidates it in its accounts (it reports itself as the top of its group)',
@@ -497,6 +508,28 @@
   const placeName = (j) => { if (!j) return '';
     const us = /^US-(.+)$/.exec(j); if (us) return STATES[us[1]] || us[1];
     try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(j) || j; } catch { return j; } };
+  // What states charge for a copy of their business register. Each price was read on the state's own page on PAY_DATE; only those are listed.
+  const PAY_DATE = 'December 23, 2026';
+  const PAY = {
+    DE: ['No complete list is offered. Looking up one company’s status costs $10, or $20 with details', 'https://corp.delaware.gov/faqs/'],
+    GA: ['$1,000 for one copy, or $500 a month plus $100 to open an account', 'https://georgia.gov/bulk-corporations-data'],
+    IN: ['$8,000 for one copy, $9,500 with monthly updates', 'https://www.in.gov/sos/business/files/Regulatory-Analysis-Business-Entity-Bulk-Data-Fees-LSA-25-155-OMB-2025-01R.pdf'],
+    KS: ['$200 for active for-profit businesses', 'https://kssos.org/forms/Elections/RAR.pdf'],
+    KY: ['$2,000 a month for commercial users. The state says non-commercial users, such as researchers, pay no monthly fee, but they must sign up', 'https://www.sos.ky.gov/bus/Pages/Bulk-Data-Service.aspx'],
+    NC: ['$750 to set up, plus $2,000 a year', 'https://sosnc.gov/fees/by_title/_data_subscriptions'],
+    ND: ['$40 for each type of active business, or $1,440 a month for all records', 'https://www.sos.nd.gov/services/data-list-requests'],
+    NE: ['$800 to $1,000 a month, or $300 a week, set by law', 'https://nebraskalegislature.gov/laws/statutes.php?statute=33-101'],
+    OK: ['$500 for one copy', 'https://oklahoma.gov/sos/businesses/business-services/bulk-orders.html'],
+    RI: ['$250 for active corporate records, $50 for inactive ones', 'https://sos.ri.gov/divisions/business-services/business-data-hub/data-subscription'],
+    UT: ['1 cent per record for the full list', 'https://secure.utah.gov/datarequest/businesses/index.html'],
+    WI: ['$40 per file', 'https://dfi.wi.gov/Documents/BusinessServices/BusinessEntities/Forms/CORP51.pdf'],
+    WV: ['$12,000 for one copy, set by law; updates cost extra', 'https://code.wvlegislature.gov/11-12C-3/'],
+    WY: ['$850 for one month, $10,200 a year', 'https://sos.wyo.gov/Forms/Business/General/WYSOS-BusinessDatabaseDownload.pdf'],
+  };
+  const payLink = (s) => `<a href="${e(PAY[s][1])}" target="_blank" rel="noopener">state source</a>`;
+  const payList = () => { const el = document.getElementById('paywall-list'); if (el) el.innerHTML = Object.keys(PAY).sort((a, b) => STATES[a].localeCompare(STATES[b])).map((s) => `<li><b>${e(STATES[s])}:</b> ${e(PAY[s][0])} (${payLink(s)})</li>`).join(''); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', payList); else setTimeout(payList);   // STATES is defined further down
+  const regLine = (s) => regStates().includes(STATES[s]) ? '✓ State business register: checked for where companies were formed (on company pages)' : PAY[s] ? `✗ State business register, <b>behind a paywall</b>: ${e(PAY[s][0])} (${payLink(s)}, read ${PAY_DATE}). <a href="#how-paywall">All paywalled registers</a>` : '✗ State business register: not connected yet';
   // State business registers (collector/registry.py): where the company was formed. Names only the registers this build really read.
   const regStates = () => Object.keys((meta && meta.sources) || {}).filter((k) => /^reg_[a-z]{2}$/.test(k)).map((k) => STATES[k.slice(4).toUpperCase()]).filter(Boolean).sort();
   const andList = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];

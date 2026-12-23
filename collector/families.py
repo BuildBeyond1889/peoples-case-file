@@ -94,6 +94,49 @@ def family_money(ms):
     return out
 
 
+COAL_MAX = 500
+
+
+def coal_by(rows):
+    """{status: permits} over every matched permit (the page lists the first COAL_MAX)."""
+    out = defaultdict(int)
+    for r in rows:
+        out[r['status']] += 1
+    return dict(out)
+
+
+def coal_link(nodes, rows, cache, cols, groups):
+    """{page key: [permit, ...]}. Two ways, and the page says which: 'mine' = the permit carries the MSHA ID of a mine this
+    company runs or controls now; 'name' = the permit holder has the page's legal name (legal form kept) and the page has mines
+    or facilities in that state, and no other company here does (tpc-match-1.0)."""
+    if not cols.get('coal'):
+        return {}
+    p = os.path.join(cache, 'coal_no_county.json')
+    if os.path.exists(p):
+        rows = rows + [dict(zip(cols['coal'], x), fips=None) for x in json.load(open(p, encoding='utf-8'))]
+    company = lambda k: groups[k]['lead'] if k in groups else k  # noqa: E731
+    by_mine, by_name = defaultdict(set), defaultdict(set)
+    for k, n in nodes.items():
+        for m in n.get('mines') or ():
+            by_mine[m].add(k)
+        for x in registry.keys_of(n['names']):
+            for st in n['states']:
+                by_name[x, st].add(k)
+    out = defaultdict(list)
+    for r in rows:
+        r = {k: v for k, v in r.items() if k not in ('lon', 'lat', 'updated')}
+        hit = {k: 'mine' for k in by_mine.get(r['msha'], ())}
+        named = {k for x in registry.keys_of([r['name']]) for k in by_name.get((x, r['state']), ())}
+        if len({company(k) for k in named}) == 1:
+            hit.update({k: 'name' for k in named})
+        for k, via in hit.items():
+            out[k].append(dict(r, via=via))
+    order = {s: i for i, s in enumerate(('active', 'inactive', 'revoked', 'abandoned', 'none', 'interim', 'released'))}
+    for v in out.values():
+        v.sort(key=lambda r: (order.get(r['status'], 9), r['state'], r['permit']))
+    return dict(out)
+
+
 def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
     cols = meta['cols']
@@ -103,11 +146,13 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     names, variants = {}, defaultdict(set)
     fac_by_frs = {}
     mine_fips = {}
+    coal_rows = []
     for f in sorted(idx):
         d = json.load(open(os.path.join(nat, 'c', f + '.json'), encoding='utf-8'))
         st = idx[f][2]
         for x in d.get('fac') or []:
             fac_by_frs.setdefault(x[F['frs']], (f, x))
+        coal_rows += [dict(zip(cols['coal'], x), fips=f) for x in d.get('coal') or []]
         for x in d.get('mines') or []:
             mine_fips[x[M['id']]] = f
             row = {'id': x[M['id']], 'name': x[M['name']], 'fips': f, 'state': st, 'kind': x[M['kind']], 'type': x[M['type']],
@@ -204,6 +249,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         if u and u['sam_children']:
             u['sam_children'] = [r for r in u['sam_children'] if not N.is_person(r['name'])]
     meta['sources'].update(money_in.get('meta', {}))
+    coal = coal_link(shown, coal_rows, cache, cols, groups)
+    stats['coal_pages'] = len(coal)
     MKEYS = [k for k in ('usas', 'fec', 'lda') if k in meta['sources']]
     if money_in.get('lda_issues'):
         meta['lda_issues'] = money_in['lda_issues']
@@ -234,6 +281,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         if key in mon:
             obj['money'] = mon[key]
             obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in MKEYS})
+        if key in coal:
+            obj['coal'] = coal[key]
+            obj['sources'] = dict(obj['sources'], osmre=meta['sources']['osmre'])
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -245,6 +295,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         for k in ('mines', 'past', 'facilities'):
             if k in obj:
                 obj[k] = table(obj[k])
+        if obj.get('coal'):
+            obj['coal'] = dict(table(obj['coal'][:COAL_MAX]), total=len(obj['coal']), by=coal_by(obj['coal']))
         with open(os.path.join(out_dir, key + '.json'), 'w', encoding='utf-8') as fh:
             json.dump(obj, fh, separators=(',', ':'), ensure_ascii=False)
         stats[key[0]] += 1
@@ -352,7 +404,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None)
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
-    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'],
+    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'],
                         'parents': stats['p'], 'built': meta['built'],
                         'corporate_pages': stats['f'], 'pages_with_lei_or_sec': stats['corp'],
                         'with_lei': sum(1 for v in corp.values() if 'lei' in v), 'with_sec': sum(1 for v in corp.values() if 'sec' in v),

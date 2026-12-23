@@ -983,10 +983,13 @@ def write(path, obj):
 
 def suppress(d, items, counts):
     """Apply active privacy suppressions (site/records/suppressions.json) to one county. Matches use the public
-    file name 'county.json' (or '*') and a row key: frs, id (mine), tri or pwsid. Rows go back to arrays after."""
+    file name 'county.json' (or '*') and a row key: frs, id (mine), tri, pwsid or permit (coal). Rows go back to arrays after."""
     if not items:
         return d
     cols = {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS}
+    if d.get('coal'):
+        import coal_permits
+        cols['coal'] = coal_permits.COLS
     view = {k: [dict(zip(cols[k], r)) for r in d[k]] for k in cols}
     for sid, c in privacy.apply_suppressions(view, 'county.json', items).items():
         counts[sid] = counts.get(sid, 0) + c
@@ -1031,6 +1034,17 @@ def main(argv):
         log('SDWA download failed (water systems left out this run):', repr(e))
 
     cty, by_name, st_fips = counties(p['gaz'])
+    coal, s_coal = {}, {'error': 'not downloaded'}
+    try:
+        import coal_permits
+        p_coal, m_coal = coal_permits.download(cache, max_age)
+        with open(p_coal, encoding='utf-8') as f:
+            coal, loose, s_coal = coal_permits.build(json.load(f), coal_permits.county_areas(cache, [yr, yr - 1, yr - 2]), cty)
+        write(os.path.join(cache, 'coal_no_county.json'), loose)       # for the company pages (families.py)
+        src['osmre'] = m_coal
+    except Exception as e:                       # left out this run; the site then says nothing about them
+        coal = {}
+        log('Coal permits not available (left out this run):', repr(e))
     areas = None
     if 'cws_areas' in p:
         with open(p['cws_areas'], encoding='utf-8') as f:
@@ -1078,7 +1092,7 @@ def main(argv):
                   'epa_flagged': sum(1 for x in listed if x[14]), 'epa_high': sum(1 for x in listed if x[15] == 2),
                   'epa_over_limits': sum(1 for x in listed if x[-1]),
                   'epa_readings_over_limits': sum({e_['id']: e_['exceedances'] for x in listed if x[-1] for e_ in x[-1]}.values()),   # a permit shared by sites counts once
-                  **(permit_counts(listed) if prm else {}),
+                  **(permit_counts(listed) if prm else {}), **(coal_permits.counts(coal.get(f, [])) if coal else {}),
                   'epa_penalties_5y': shared_once(listed), 'epa_penalties_5y_site_sum': sum(x[10] for x in listed), 'mines': len(m), 'mines_active': sum(1 for x in m if x[6] == 'Active'),
                   'mine_citations': sum(x[14] for x in m), 'tri': len(t), 'tri_lbs': sum(x[9] for x in t),
                   'water_systems': len(w), 'water_health_last5': sum(x[7] for x in w),
@@ -1086,7 +1100,7 @@ def main(argv):
                   'ej_top_fifth': sum(1 for x in e if (x[20] or 0) >= 80), 'ej_top_fifth_people': sum(x[3] for x in e if (x[20] or 0) >= 80)}
         total += write(os.path.join(out, 'c', f + '.json'), suppress({
             'fips': f, 'name': c['name'], 'state': c['state'], 'center': c['center'], 'as_of': TODAY, 'counts': counts,
-            'fac': listed, 'mines': m, 'tri': t, 'water': w, 'ej': e}, sup_items, sup_counts))
+            'fac': listed, 'mines': m, 'tri': t, 'water': w, 'ej': e, **({'coal': coal.get(f, [])} if coal else {})}, sup_items, sup_counts))
         rows.append([f, c['name'], c['state'], c['center'][0], c['center'][1], c['radius_km'], counts['epa_listed'], counts['epa_high'],
                      counts['mines'], counts['tri'], counts['water_systems']])
     search = {'cols': ['kind', 'id', 'name', 'counties'], 'rows':
@@ -1097,11 +1111,11 @@ def main(argv):
     i_size = write(os.path.join(out, 'counties.json'), {'cols': ['fips', 'name', 'state', 'lon', 'lat', 'radius_km', 'epa', 'epa_high', 'mines', 'tri', 'water'], 'rows': rows})
     meta = {
         'built': TODAY, 'phase': 'A: national federal layer', 'sources': src,
-        'cols': {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS, 'ej': EJ_COLS},
+        'cols': {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS, 'ej': EJ_COLS, **({'coal': coal_permits.COLS} if coal else {})},
         'ej_weights': EJ_WEIGHTS,
         'flags': FLAG_LABELS, 'programs': PROGRAM_LABELS,
         'suppressions_applied': sup_counts,
-        'stats': {'epa': s_fac, 'mines': s_mn, 'tri': s_tr, 'water': s_wt, 'ej': s_ej, 'counties': len(cty)},
+        'stats': {'epa': s_fac, 'mines': s_mn, 'tri': s_tr, 'water': s_wt, 'ej': s_ej, 'coal': s_coal, 'counties': len(cty)},
         'bytes': {'county_files': total, 'search': s_size, 'index': i_size},
         'rules': {
             'epa_listed': 'Active sites, plus inactive sites with any enforcement, penalty or informal action on record. Inactive sites with nothing on record are counted, not listed.',
@@ -1111,6 +1125,7 @@ def main(argv):
             'mines': 'Every mine MSHA lists. Citations: operator citations only, vacated citations excluded. Operators and controllers who are individuals (MSHA type PERSON, or a name with no company word) are shown only as named in MSHA records, labelled as individuals, and are not searchable.',
             'tri': 'Self-reported by the facility to EPA for the latest year available. Releases are legal unless they break a permit: amounts, not violations.',
             'water': "Active community water systems, placed in each county they serve (EPA SDWIS). Where the county on record no longer exists (Connecticut's planning regions), placed by the system's mapped service area. Violations by distinct violation ID.",
+            'coal': 'Coal mining permits as the federal surface-mining office (OSMRE) lists them from the state programs, one row per permit number, at whatever date each state last sent its data. Released = land reclaimed and bond returned; interim = a permit from the first years of the 1977 mining law or before; none = no status given. Names that may be individuals are withheld.',
             'location': 'loc_ok = 0 when a record\'s coordinates are far outside its county; such records are listed but not drawn on the map.',
             'county_from': 'c = the agency\'s county code, n = the agency\'s county name, l = estimated: the nearest county to the record\'s coordinates (within its state when known).',
             'penalties': 'Site penalties are ECHO\'s 5-year totals; one action can cover several sites. County totals count sites with the same amount and the same last formal-action date once (an estimate).',

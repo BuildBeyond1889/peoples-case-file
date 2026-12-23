@@ -13,6 +13,7 @@ Prints counts and file names only, never record values.
 import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import national  # noqa: E402
 import privacy  # noqa: E402
 
 FORBIDDEN_COLS = re.compile(r'(?i)admin|email|e_mail|phone|fax|address|street|directions|contact|zip')
@@ -51,9 +52,9 @@ def check(nat, prev_meta=None, today=None):
     if len(idx['rows']) < 3000:
         probs.append(f'only {len(idx["rows"])} counties in counties.json')
     items = privacy.load_suppressions()
-    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid'}
+    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit'}
     totals = {k: 0 for k in keys}
-    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': []}
+    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': []}
     files = 0
     for r in idx['rows']:
         p = os.path.join(nat, 'c', r[0] + '.json')
@@ -84,6 +85,8 @@ def check(nat, prev_meta=None, today=None):
                             hits['phone'].append(r[0])
                         elif DATE.match(v) and v > today:
                             hits['future'].append(r[0])
+                if kind == 'coal' and (o['withheld'] and o['name'] or any(o[c] and national.is_person(o[c]) for c in ('name', 'operator'))):
+                    hits['coal_names'].append(r[0])
                 lon, lat = o.get('lon'), o.get('lat')
                 if lon is not None and not (isinstance(lon, (int, float)) and -180 <= lon <= 180 and -90 <= lat <= 90):
                     hits['coords'].append(r[0])
@@ -103,7 +106,6 @@ def check(nat, prev_meta=None, today=None):
                             probs.append(f'suppression {s["id"]} not applied in c/{r[0]}.json')
     try:
         srch = json.load(open(os.path.join(nat, 'search.json'), encoding='utf-8'))
-        import national
         people = [r for r in srch.get('rows', []) if r[0] in ('controller', 'operator') and national.is_person(r[2])]
         if people:
             probs.append(f'search.json: {len(people)} MSHA name(s) that look like individuals are searchable')
@@ -114,7 +116,6 @@ def check(nat, prev_meta=None, today=None):
         probs.append('search.json missing')
     lp = os.path.join(nat, 'links.json')
     if os.path.exists(lp):            # the link index (collector/links.py): companies only, no contact details
-        import national
         lk = json.load(open(lp, encoding='utf-8'))
         ids = {x['id'] for x in lk['nodes']}
         if any(x['id'][0] in 'co' and x['id'][1] == '-' and national.is_person(x['name']) for x in lk['nodes']):
@@ -127,7 +128,6 @@ def check(nat, prev_meta=None, today=None):
                 break
     fam = os.path.join(nat, 'fam')
     if os.path.isdir(fam):            # company family pages (collector/families.py)
-        import national
         for fn in sorted(os.listdir(fam)):
             d = json.load(open(os.path.join(fam, fn), encoding='utf-8'))
             if d.get('kind') in ('controller', 'operator') and national.is_person(d.get('name')):
