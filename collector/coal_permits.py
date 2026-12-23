@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
 import time
 import urllib.parse
@@ -36,11 +37,19 @@ PAGE_SIZE = 2000
 PROGRAM_STATE = {4: 'TN'}      # Tennessee's map points in the federal file are wrong (they fall outside the US): no county, state only
 
 
+def tls():
+    """OSMRE's server leaves its intermediate certificate out of the chain (Windows fetches it by itself, Linux does not). The
+    missing link is kept in certs/ (DigiCert's public file, valid to March 2031). The chain is still checked up to a trusted root."""
+    c = ssl.create_default_context()
+    c.load_verify_locations(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'certs', 'digicert-global-g2-tls-rsa-sha256-2020-ca1.pem'))
+    return c
+
+
 def _get(params, tries=4):
     u = LAYER + '/query?' + urllib.parse.urlencode(dict(f='json', **params))
     for i in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': N.UA}), timeout=120) as r:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': N.UA}), timeout=120, context=tls()) as r:
                 d = json.load(r)
             if 'error' in d:
                 raise RuntimeError(f"OSMRE answered with an error ({d['error'].get('code')})")

@@ -151,12 +151,20 @@ def check(nat, prev_meta=None, today=None):
     return probs
 
 
+def lost_sources(nat, prev):
+    """Sources the previous build had and this one doesn't: a download failed and that part was left out. Shown, not blocking."""
+    with open(os.path.join(nat, 'meta.json'), encoding='utf-8') as f:
+        return sorted(set((prev or {}).get('sources', {})) - set(json.load(f).get('sources', {})))
+
+
 def main(argv):
     nat = argv[1]
     prev = None
     if len(argv) > 2 and os.path.exists(argv[2]):
         prev = json.load(open(argv[2], encoding='utf-8'))
     probs = check(nat, prev)
+    for s in lost_sources(nat, prev):
+        print(('' if os.environ.get('TPC_TEST') else '::warning ') + f'title=National check::{s} was in the previous build and is missing from this one')
     for p in probs:
         print(('' if os.environ.get('TPC_TEST') else '::error ') + f'title=National check::{p}')
     print(f'National check: {len(probs)} problem(s).' if probs else 'National check passed.')

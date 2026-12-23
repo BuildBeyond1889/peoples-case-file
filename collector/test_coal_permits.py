@@ -1,6 +1,7 @@
 """Coal permits (coal_permits.py) and how families.py puts them on company pages."""
-import json, os, tempfile, unittest
+import json, os, ssl, tempfile, unittest
 
+import check_national
 import coal_permits as K
 import families
 import national as N
@@ -52,6 +53,19 @@ class Coal(unittest.TestCase):
         self.assertEqual(families.coal_by(got['c-1']), {'active': 1, 'revoked': 1, 'released': 1})
         self.assertEqual(families.coal_link(nodes, rows, d, {}, {}), {})
         self.assertNotIn('lon', got['c-1'][0])
+
+    def test_tls_still_checks_certificates(self):
+        c = K.tls()
+        self.assertTrue(c.check_hostname)
+        self.assertEqual(c.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(any('DigiCert Global G2 TLS RSA SHA256 2020 CA1' in str(x['subject']) for x in c.get_ca_certs()))
+
+    def test_lost_source_is_reported(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, 'meta.json'), 'w') as f:
+            json.dump({'sources': {'tri': {}}}, f)
+        self.assertEqual(check_national.lost_sources(d, {'sources': {'tri': {}, 'osmre': {}}}), ['osmre'])
+        self.assertEqual(check_national.lost_sources(d, None), [])
 
     def test_center(self):
         self.assertEqual(K.center([[[0, 0], [1, 0], [1, 1]], [[0, 0], [4, 0], [4, 2]]])[:2], (2, 1))
