@@ -165,9 +165,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         nodes['c-' + cid] = {'names': variants['c-' + cid], 'states': {r['state'] for r in rows},
                              'links': {'o-' + r['operator_id'] for r in rows if real_id(r['operator_id']) and not r['operator_person']}}
     for oid, rows in op.items():
-        if len(rows) >= 2:
-            nodes['o-' + oid] = {'names': variants['o-' + oid], 'states': {r['state'] for r in rows},
-                                 'links': {'c-' + r['controller_id'] for r in rows if real_id(r['controller_id'])}}
+        nodes['o-' + oid] = {'names': variants['o-' + oid], 'states': {r['state'] for r in rows},
+                             'links': {'c-' + r['controller_id'] for r in rows if real_id(r['controller_id'])}}
     for pid, items in par.items():
         nodes['p-' + pid] = {'names': variants['p-' + pid], 'states': {st for _, st, _ in items}, 'links': set()}
     groups, maybe = companies.join(nodes)
@@ -240,7 +239,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             for fname in ('county.json', 'family.json'):
                 for sid, c in privacy.apply_suppressions(box, fname, sup).items():
                     stats['sup:' + sid] += c
-            if not box:
+            if not box or obj['kind'] == 'operator' and not obj['mines']:      # its only mine is suppressed: no page
                 return
         pages[key] = links.light(obj)
         for k in ('mines', 'past', 'facilities'):
@@ -283,9 +282,6 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                            'totals': mine_totals(rows), 'mines': dated(rows, 'c-' + cid, 'o-', 'operator_id', 'op_since'), 'past': past_u[:500], 'past_total': len(past_u),
                            'operators': [{'id': k[0], 'name': k[1], 'mines': v} for k, v in sorted(ops.items(), key=lambda kv: -kv[1])]})
     for oid, rows in op.items():
-        if len(rows) < 2:                 # a one-mine operator: that mine's card and county page already say everything
-            stats['o_single'] += 1
-            continue
         rows.sort(key=lambda r: (r['status'] != 'Active', -(r['citations'] or 0)))
         past_u = before(op_hist.get(oid, []), 'OPERATOR', {r['id'] for r in rows})
         write('o-' + oid, {'kind': 'operator', 'id': oid, 'name': names['o-' + oid], 'as_of': meta['built'], 'sources': src_m,
@@ -314,6 +310,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                'foreign_parents': sorted({r['foreign_parent'] for r in facs if r['foreign_parent']})}
         write('p-' + pid, {'kind': 'parent', 'id': pid, 'name': names['p-' + pid], 'as_of': meta['built'], 'sources': src_p,
                            'totals': tot, 'facilities': facs})
+    stats['o_single'] = sum(1 for k, rows in op.items() if len(rows) == 1 and 'o-' + k in keys)
     kfips = {'c-' + k: {r['fips'] for r in v} for k, v in ctl.items()}
     kfips.update({'o-' + k: {r['fips'] for r in v} for k, v in op.items()})
     kfips.update({'p-' + k: {f for f, _, _ in v} for k, v in par.items()})
@@ -355,7 +352,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None)
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
-    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine_no_page': stats['o_single'],
+    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'],
                         'parents': stats['p'], 'built': meta['built'],
                         'corporate_pages': stats['f'], 'pages_with_lei_or_sec': stats['corp'],
                         'with_lei': sum(1 for v in corp.values() if 'lei' in v), 'with_sec': sum(1 for v in corp.values() if 'sec' in v),

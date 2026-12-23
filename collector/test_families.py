@@ -84,7 +84,9 @@ class Families(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.d, 'fam', 'o-O7.json')))
         self.assertFalse(any('No_LID' in f for f in os.listdir(os.path.join(self.d, 'fam'))))
         self.assertTrue(os.path.exists(os.path.join(self.d, 'fam', 'o-O1.json')))      # 2 mines
-        self.assertFalse(os.path.exists(os.path.join(self.d, 'fam', 'o-O2.json')))     # 1 company mine: no page
+        o2 = self.page('o-O2')                                                         # one company mine: a page of its own
+        self.assertEqual((o2['totals']['mines'], o2['mines'][0]['id'], o2['mines'][0]['controller']), (1, '4', 'Coal Co LLC'))
+        self.assertEqual((st['operators'], st['operators_one_mine']), (2, 1))
         p = self.page('p-acme-holdings-inc')
         self.assertEqual(p['totals']['facilities'], 2)
         self.assertEqual(p['totals']['epa_linked'], 1)                 # joined by FRS ID only
@@ -102,6 +104,13 @@ class Families(unittest.TestCase):
             families.build(self.d, self.d)
         self.assertEqual([m['id'] for m in self.page('c-C1')['mines']], ['3', '4'])
         self.assertFalse(os.path.exists(os.path.join(self.d, 'fam', 'o-O1.json')))
+
+    def test_one_mine_operator_whose_mine_is_suppressed_gets_no_page(self):
+        sup = [{'id': 'P-0003', 'status': 'confirmed', 'scope': 'record', 'fields': [], 'match': {'file': 'county.json', 'key': 'id', 'value': '4'}}]
+        with mock.patch.object(families.privacy, 'load_suppressions', return_value=sup):
+            st = families.build(self.d, self.d)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'fam', 'o-O2.json')))
+        self.assertEqual(st['operators_one_mine'], 0)
 
 
 if __name__ == '__main__':
