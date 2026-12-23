@@ -13,6 +13,7 @@ Prints counts and file names only, never record values.
 import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blm_cases
 import national  # noqa: E402
 import privacy  # noqa: E402
 
@@ -52,9 +53,9 @@ def check(nat, prev_meta=None, today=None):
     if len(idx['rows']) < 3000:
         probs.append(f'only {len(idx["rows"])} counties in counties.json')
     items = privacy.load_suppressions()
-    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit'}
+    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit', 'land': 'case'}
     totals = {k: 0 for k in keys}
-    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': []}
+    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': [], 'land_names': []}
     files = 0
     for r in idx['rows']:
         p = os.path.join(nat, 'c', r[0] + '.json')
@@ -77,7 +78,7 @@ def check(nat, prev_meta=None, today=None):
                 for q in o.get('permits') or [] if kind == 'fac' else []:      # end dates may lie ahead, but only so far
                     if len(q) != 4 or q[1] not in ('EFF', 'ADC', 'EXP') or (q[3] or '') > str(int(today[:4]) + 11) + today[4:]:
                         hits['permits'].append(r[0])
-                for v in strings([x for c, x in o.items() if c != 'permits'] if kind == 'fac' else row):
+                for v in strings([x for c, x in o.items() if c != 'permits'] if kind == 'fac' else [x for c, x in o.items() if c != 'end'] if kind == 'land' else row):
                     if isinstance(v, str):
                         if EMAIL.search(v):
                             hits['email'].append(r[0])
@@ -87,6 +88,8 @@ def check(nat, prev_meta=None, today=None):
                             hits['future'].append(r[0])
                 if kind == 'coal' and (o['withheld'] and o['name'] or any(o[c] and national.is_person(o[c]) for c in ('name', 'operator'))):
                     hits['coal_names'].append(r[0])
+                if kind == 'land' and (o['withheld'] and (o['name'] or o['title']) or o['name'] and blm_cases.private(o['name'])):
+                    hits['land_names'].append(r[0])
                 lon, lat = o.get('lon'), o.get('lat')
                 if lon is not None and not (isinstance(lon, (int, float)) and -180 <= lon <= 180 and -90 <= lat <= 90):
                     hits['coords'].append(r[0])
