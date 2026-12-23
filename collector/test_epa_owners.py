@@ -29,6 +29,26 @@ class Names(unittest.TestCase):
             self.assertIsNone(P.company_name(raw), raw)
 
 
+    def test_people_inside_a_company_name(self):
+        for raw, want in (('ACME INC (JANE DOE)', 'ACME INC'), ('ACME INC JANE DOE', 'ACME INC'), ('ACME OIL CO., INC JANE Q. DOE, PRESIDENT', 'ACME OIL CO., INC'), ('Acme Inc. (Jane Doe - Owner)', 'Acme Inc.'),
+                          ('ACME LLC (PROPERTY OWNER)', 'ACME LLC'), ('ACME INC AND JANE Q DOE', 'ACME INC'), ('ACME ASSOCIATES JANE DOE', 'ACME ASSOCIATES'), ('CITY OF FLINT - JANE DOE', 'CITY OF FLINT'),
+                          ('JANE DOE - ACME INC', None), ('JANE DOE, ACME HOLDINGS, LLC', None), ('JANE DOE PRESIDENT - ACME INC', None), ('JANE DOE - REG AGENT - ACME INC', None), ('Ms. Jane Doe Acme Partnership', None),
+                          ('JANE DOE (ACME INC)', None), ('DOE, JANE (FLINT CO COMMISSIONER)', None), ('ACME (JANE DOE) INC', None), ('COUNTY OF SAN DIEGO -JAMES DOE', 'COUNTY OF SAN DIEGO'), ('CITY OF ALBEMARLE BRANDON DOE', 'CITY OF ALBEMARLE'),
+                          ('DEPT OF AIR FORCE ATT: BRIAN DOE', 'DEPT OF AIR FORCE'), ('JOHN DOE, ACME, INC.', None), ('CORP. STEVEN R. DOE', None), ('MIKE BANK', None), ('US ARMY CORP OF ENGINEERS - JOE DOE', 'US ARMY CORP OF ENGINEERS'), ('JOHN R. DOE -ACME INDUSTRIES INC', None)):
+            self.assertEqual(P.company_name(raw), want, raw)
+
+    def test_real_names_not_changed(self):
+        for x in ('LIBERTY UTILITIES (PARK WATER) CORP', 'PHILIP ENVIRONMENTAL (NEW YORK) INC', 'BANK OF AMERICA', 'PACKAGING CORP OF AMERICA', 'WELLS FARGO BANK NA', 'HURON CO COMM', 'ANNE ARUNDEL CO PUBLIC SCHOOLS',
+                  'BRE ENCINO OWNER LLC', 'WEST VIRGINIA - AMERICAN WATER COMPANY', 'CARVER COUNTY SHERIFF DEPT', 'WAYNE COUNTY DRAIN COMMISSIONER', 'WINTER GARDEN, FL, CITY OF', 'HIGHLAND PARK (CITY OF)',
+                  'FRIEDE GOLDMAN OFFSHORE, LIMITED PARTNERSHIP', 'CASC LTD PARTNERSHIP', 'S & W FERTILIZER, SEED & CHEMICAL COMPANY, INC.', 'GUARDIAN PIPELINE, L.L.C.', 'GROUP HEALTH COOPERATIVE',
+                  'TOWN OF JOHN DAY', 'CITY OF CARL JUNCTION', 'VERMONT (STATE OF)', 'JOHN C. DOE, DDS, INC', 'HANCOCK CO FISCAL COURT', 'FIRST STUDENT, INC. #12551'):
+            self.assertEqual(P.company_name(x), x)
+
+    def test_rule_runs_again_on_cached_rows(self):
+        got = P.owners([['1', 'O', 'ACME INC (JANE DOE)', 'X'], ['1', 'P', 'Acme, Inc.', 'X'], ['1', 'O', 'JANE DOE - ACME INC', 'X'], ['2', 'O', 'ACME INC', 'X']], {'1'})
+        self.assertEqual(got, {'1': [['1', 'OP', 'ACME INC', 'X']]})
+
+
 class Owners(unittest.TestCase):
     def test_extract(self):
         base = {'PGM_SYS_ACRNM': 'RCRAINFO', 'AFFILIATION_TYPE': 'OWNER', 'END_DATE': '', 'PHONE_NUMBER': '606-555-0100', 'EMAIL_ADDRESS': 'jane@x.com', 'EIN': '12-3456789'}

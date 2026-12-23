@@ -44,9 +44,95 @@ GOV = re.compile(r'\b((city|town|village|township|borough|parish|county|state|co
                  r'university|college|school|commission|municipal\w*|agency|bureau|tribe|tribal|united states|u\.?s\.? (army|navy|air force|coast guard|'
                  r'postal|forest|department|dept|government|bureau|epa)|army corps|air force|national guard)\b', re.I)
 FAMILY = re.compile(r'\b(trust|trustees?|estate|family|heirs|et ?al|et ?ux)\b', re.I)
-SPLIT = re.compile(r'\s*(?:[/;|]|\b(?:d[./ ]?b[./ ]?a|c[./]o|attn|attention|contact|aka|a/k/a|fka|f/k/a)\b[.:/]?)\s*', re.I)
+SPLIT = re.compile(r'\s*(?:[/;|]|\b(?:d[./ ]?b[./ ]?a|c[./]o|attn|att|attention|contact|aka|a/k/a|fka|f/k/a)\b[.:/]?)\s*', re.I)
 CO_PERSON = re.compile(r'\bco[- ]?(owner|trustee|tenant|op(erator)?|executor)s?\b', re.I)
 LAST_FIRST = re.compile(r"^[A-Z'\-]+, *(?!(?:inc|llc|l\.?l\.?c|ltd|lp|l\.p|corp|co|company|limited|incorporated)\b)[A-Z]+( [A-Z]\.?)?( |,|$)", re.I)
+
+# People inside a company's name: 'ACME INC (JANE DOE)', 'ACME INC JANE DOE', 'JANE DOE - ACME INC', 'JANE DOE PRESIDENT ACME INC'.
+STRONG = re.compile(r'\b(inc|incorporated|corp|corporation|company|companies|co|llc|l\.l\.c|l l c|lc|pllc|ltd|limited|lp|l\.p|llp|l\.l\.p|lllp|plc|gmbh|bank|partnership)\b', re.I)
+MORE_FORM = re.compile(r'[.,]*\s*(?:&\s*)?(?:inc|incorporated|corp|corporation|company|companies|co|llc|l\.l\.c|ltd|limited|lp|l\.p|llp|partner(?:ship)?s?|holdings?|group|bank)\b', re.I)
+TAIL_OK = re.compile(r"[\s.,&#-]*(?:(?:n\.?a|national assoc\w*|national bank|u\.?s\.?a?|north america|international|[ivx]{1,4}|no|\d+)\b[\s.,#-]*)+$", re.I)
+TAIL_OF = re.compile(r"\.?\s+of\s+(?:the\s+)?[a-z.']+(?:\s+[a-z.']+){0,2}(?=$|\s*[,(-])", re.I)
+PAREN_OK = re.compile(r'\((?:\d+|the|(?:city|town|village|township|county|municipality|borough|parish|state) of)\)', re.I)
+CO_GOV = re.compile(r"^[\s.,-]*(?:(?:\w+\s+){0,2})(comm\w*|co?mr\w*|brd|bd|board|schools?|sheriff\w*|dist|reg|eng\w*|of eng\w*|hwy|highway|road|rd|public|fire|hospital|landfill|"
+                    r"sanitary|airport|sewer|water|utilit\w*|health|parks?|fiscal|court|dpw|util|auth\w*|gov\w*|jail|courthouse|bocc|garage)\b", re.I)
+OFFICE = re.compile(r"\b(sheriff|commissioner)\W{0,3}s?\b(?=\s*$|\s+(dept|department|dep|office|of)\b)", re.I)
+FIRST = ('james john robert michael william david richard joseph thomas charles christopher daniel matthew anthony mark donald steven paul andrew kenneth kevin '
+         'brian george edward ronald timothy jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon frank raymond gregory '
+         'samuel patrick jack dennis jerry mary patricia jennifer linda elizabeth barbara susan jessica sarah karen nancy lisa margaret betty sandra ashley '
+         'kimberly emily donna michelle carol amanda melissa deborah stephanie rebecca laura sharon cynthia kathleen amy shirley angela helen anna brenda pamela '
+         'nicole bob bill jim joe tom mike steve dave dan ron don ken chuck fred harold carl arthur walter roger ralph eugene louis phillip bobby johnny ').strip().replace(' ', '|')
+FIRST_LAST = re.compile(r"[\s,-]+(?:" + FIRST + r")(?: [a-z]\.?)? [a-z'-]{3,}$", re.I)            # at the end of a government's name
+FIRST_HEAD = re.compile(r"(?:" + FIRST + r")(?: [a-z]\.?)? [a-z'-]{3,}$", re.I)
+CREDENTIAL = re.compile(r'^[\W_]*(d\W?d\W?s|d\W?m\W?d|m\W?d|d\W?c|d\W?o|d\W?v\W?m|p\W?e|p\W?a|p\W?c|jr|sr|i+)\b', re.I)
+HONOR = re.compile(r'(^|[\s,(-])(mr|mrs|ms|miss|messrs)\b', re.I)
+ROLE = re.compile(r'\b(agents?|president|vice[- ]pres\w*|pres|c\.?e\.?o|c\.?f\.?o|manager|mgr|officer|director|chairman|receiver|attorney|esq|individual(ly)?|deceased|proprietor|'
+                  r'commissioner|mayor|sheriff|superintendent|supervisor|administrator|executor|guardian (of|for)|widow|husband|wife|(property|prop|land|sole|co)[- ]owners?$)\b', re.I)
+STATE = re.compile(r'^(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|'
+                   r'maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new \w+|north \w+|south \w+|west \w+|east \w+|ohio|oklahoma|oregon|pennsylvania|'
+                   r'rhode island|tennessee|texas|utah|vermont|virginia|washington|wisconsin|wyoming|puerto rico)$', re.I)
+
+
+PLACE = re.compile(r'\b(new|north|south|east|west|coast|park|water|valley|city|region\w*|area|bay|lake|river|rouge|division|div)\b', re.I)
+
+
+def _maybe_person(s):
+    """Two to four plain words with nothing a business or a government would have in its name."""
+    w = s.replace(',', ' ').split()
+    return 2 <= len(w) <= 4 and all(re.fullmatch(r"[A-Za-z][A-Za-z.'\u2019-]*", x) for x in w) and not (FORM.search(s) or GOV.search(s) or N.CO_WORDS.search(s) or STATE.match(s.strip()))
+
+
+def _no_people(s):
+    """The company's own name without what stands around it that could be a person's; None when that can't be told apart."""
+    def paren(m):
+        if PAREN_OK.fullmatch(m.group(0)):
+            return m.group(0)
+        if not STRONG.search(s[m.end():]):
+            return ' '
+        # inside the name, as in 'LIBERTY UTILITIES (PARK WATER) CORP', it is part of it: leaving it out would name another company
+        return '\0' if _maybe_person(m.group(0).strip('() ')) and not FORM.search(m.group(0)) and not PLACE.search(m.group(0)) else m.group(0)
+    s = re.sub(r'\([^()]*\)?', paren, s)
+    if '\0' in s:
+        return None
+    s = re.sub(r'\s+', ' ', re.sub(r'(?<=[a-z.])\s+-(?=[a-z])|(?<=[a-z.])-\s+(?=[a-z])', ' - ', s, flags=re.I)).strip(' ,;-').rstrip(' ,;-(' + ('' if s.count('(') == s.count(')') else ')'))
+    ms = list(STRONG.finditer(s))
+    if ms:
+        end = ms[-1].end()
+        while (m := MORE_FORM.match(s, end)):
+            end = m.end()
+        tail = s[end:]
+        if tail.strip(' .,') and ms[-1].start() > 2 and not TAIL_OK.match(tail) and not GOV.search(tail) \
+                and not (re.fullmatch(r'co|corp|company', ms[-1].group(1), re.I) and CO_GOV.match(tail)):
+            m = TAIL_OF.match(tail)
+            s = s[:end + m.end()] if m else s[:end] + ('.' if tail[:1] == '.' else '')
+    elif (ms := list(FORM.finditer(s))) and ms[-1].start() > 2 and _maybe_person(s[ms[-1].end():]):
+        s = s[:ms[-1].end()]
+    elif not ms:                                       # a government: what follows a dash or comma may be who signed for it
+        m = re.match(r'(.*?)(?: - |, )([^,]*)$', s)
+        if m and GOV.search(m.group(1)) and _maybe_person(m.group(2)):
+            s = m.group(1)
+        m = FIRST_LAST.search(s)
+        if m and len(s[:m.start()].split()) > 2 and GOV.search(s[:m.start()]) and not GOV.search(m.group(0)):
+            s = s[:m.start()]
+    m = FIRST_LAST.search(s)
+    if m and re.match(r'\s*[-,]', m.group(0)) and not (STRONG.search(m.group(0)) or GOV.search(m.group(0))):      # '... - JANE DOE'
+        s = s[:m.start()]
+    elif m and STRONG.match(s) and len(STRONG.findall(s)) == 1:                # 'CORP JANE DOE'
+        return None
+    if re.fullmatch(r'(?:' + FIRST + r') (?:[a-z]\.? )?(?:bank|bureau|state|college|company)', s, re.I):
+        return None                                      # 'JANE BANK': more likely a surname
+    if HONOR.match(s) or re.search(r'[\s,(-](mr|mrs|ms|miss)\. ', s, re.I) or ROLE.search(OFFICE.sub('', s) if GOV.search(s) or re.search(r'\bco\b', s, re.I) else s):
+        return None
+    head, sep, rest = s.partition(' - ')
+    if sep and _maybe_person(head):
+        return None
+    head, sep, rest = s.partition(',')
+    nxt = rest.split(',')[0].split()
+    if sep and _maybe_person(head) and len(nxt) > 1 and nxt[-1].lower() != 'of' and re.sub(r'[\W\d_]', '', STRONG.sub('', ' '.join(nxt))):
+        return None
+    if sep and FIRST_HEAD.match(head) and rest.count(',') and STRONG.search(rest) and not CREDENTIAL.match(rest) and not STRONG.search(' '.join(nxt)):
+        return None
+    return s.strip(' ,;-')
 
 
 def company_name(raw):
@@ -79,9 +165,10 @@ def _company(raw):
             t = re.match(r'\.?\s*(,|&|\band\b|-)\s*', tail, re.I)
             if t and not FORM.search(tail) and m.start() > 2:
                 part = part[:m.end()]                       # what follows the company may be a person
-            if EN.core_key(part):
-                return part
-        elif GOV.search(part):
+        elif not GOV.search(part):
+            continue
+        part = _no_people(part)
+        if part and (GOV.search(part) or FORM.search(part) and EN.core_key(part)):
             return part
     return None
 
@@ -201,11 +288,23 @@ def owners_download(cache, max_age_days=6):
 
 
 def owners(rows, listed):
-    """{frs: [row in OWN_COLS order, ...]} for the sites the county pages list."""
-    out = defaultdict(list)
-    for r in rows:
-        if r[0] in listed:
-            out[r[0]].append(r)
+    """{frs: [row in OWN_COLS order, ...]} for the sites the county pages list. The name rule runs again here, because the rows
+    may come from a cache written under an older one."""
+    out, memo, at = defaultdict(list), {}, {}
+    for frs, roles, name, prog in rows:
+        if frs not in listed:
+            continue
+        if name not in memo:
+            memo[name] = company_name(name)
+        nm = memo[name]
+        if not nm:
+            continue
+        k = (frs, EN.legal_key(nm))
+        if k in at:                                    # two spellings that are now one name
+            at[k][1] = ''.join(c for c in 'OPC' if c in at[k][1] + roles)
+        else:
+            at[k] = [frs, roles, nm, prog]
+            out[frs].append(at[k])
     for v in out.values():
         v.sort(key=lambda r: (r[1], r[2]))
     return dict(out)
