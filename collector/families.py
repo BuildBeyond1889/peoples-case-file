@@ -165,6 +165,40 @@ def land_link(nodes, rows, cache, cols, groups):
     return dict(out)
 
 
+def epa_link(nodes, sites, cases, groups):
+    """{page key: {'sites': [...], 'cases': [...]}}: EPA sites whose owner, operator or parent on EPA's record has the page's
+    legal name (legal form kept) in a state where the page has records, and EPA cases naming it as a party there; only when no
+    other company here fits (tpc-match-1.0)."""
+    by_name = defaultdict(set)
+    for k, n in nodes.items():
+        for x in registry.keys_of(n['names']):
+            for st in n['states']:
+                by_name[x, st].add(k)
+    known = {x for x, _ in by_name}
+    memo = {}
+
+    def who(name, states):
+        if name not in memo:
+            memo[name] = registry.keys_of([name]) & known
+        hit = {k for x in memo[name] for st in states for k in by_name.get((x, st), ())}
+        return hit if len({groups[k]['lead'] if k in groups else k for k in hit}) == 1 else ()
+    out = defaultdict(lambda: {'sites': [], 'cases': []})
+    for s in sites:
+        for k in who(s['owner'], (s['state'],)):
+            out[k]['sites'].append(s)
+    for c in cases:
+        me = defaultdict(list)
+        for p in c['parties']:
+            for k in who(p, c['states']):
+                me[k].append(p)
+        for k, mine in me.items():                    # this company's own name first: some cases have hundreds of parties
+            out[k]['cases'].append(dict({a: b for a, b in c.items() if a != 'states'}, parties=mine + [p for p in c['parties'] if p not in mine]))
+    for v in out.values():
+        v['sites'].sort(key=lambda s: (-(s.get('level') or 0), -(s.get('penalties_5y') or 0), -(s.get('qtrs_nc') or 0), s.get('name') or ''))
+        v['cases'].sort(key=lambda c: (c['year'] or 0, c['case']), reverse=True)
+    return dict(out)
+
+
 def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
     cols = meta['cols']
@@ -174,7 +208,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     names, variants = {}, defaultdict(set)
     fac_by_frs = {}
     mine_fips = {}
-    coal_rows, land_rows = [], []
+    coal_rows, land_rows, own_rows, case_rows = [], [], [], {}
     for f in sorted(idx):
         d = json.load(open(os.path.join(nat, 'c', f + '.json'), encoding='utf-8'))
         st = idx[f][2]
@@ -182,6 +216,16 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             fac_by_frs.setdefault(x[F['frs']], (f, x))
         coal_rows += [dict(zip(cols['coal'], x), fips=f) for x in d.get('coal') or []]
         land_rows += [dict(zip(cols['land'], x), fips=f) for x in d.get('land') or []]
+        for frs, roles, nm, _ in d.get('own') or []:
+            s = fac_by_frs[frs][1]
+            own_rows.append({'frs': frs, 'name': s[F['name']], 'fips': f, 'state': st, 'roles': roles, 'owner': nm, 'active': s[F['active']], 'level': s[F['level']],
+                             'qtrs_nc': s[F['qtrs_nc']], 'penalties_5y': s[F['penalties_5y']]})
+        for x in d.get('cases') or []:
+            c = dict(zip(cols['cases'], x))
+            if c['parties']:
+                old = case_rows.setdefault(c['case'], dict({k: v for k, v in c.items() if k != 'frs'}, fips=[], states=set()))
+                old['fips'].append(f)
+                old['states'].add(st)
         for x in d.get('mines') or []:
             mine_fips[x[M['id']]] = f
             row = {'id': x[M['id']], 'name': x[M['name']], 'fips': f, 'state': st, 'kind': x[M['kind']], 'type': x[M['type']],
@@ -282,6 +326,16 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     stats['coal_pages'] = len(coal)
     land = land_link(shown, land_rows, cache, cols, groups)
     stats['land_pages'] = len(land)
+    p_loose = os.path.join(cache, 'cases_no_county.json')
+    if cols.get('cases') and os.path.exists(p_loose):
+        with open(p_loose, encoding='utf-8') as fh:
+            for st, x in json.load(fh):
+                c = dict(zip(cols['cases'], x))
+                if c['parties'] and st:
+                    case_rows.setdefault(c['case'], dict({k: v for k, v in c.items() if k != 'frs'}, fips=[], states={st}))
+    epa = epa_link(shown, own_rows, case_rows.values(), groups)
+    stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
+    stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
     MKEYS = [k for k in ('usas', 'fec', 'lda') if k in meta['sources']]
     if money_in.get('lda_issues'):
         meta['lda_issues'] = money_in['lda_issues']
@@ -318,6 +372,12 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         if key in land:
             obj['land'] = land[key]
             obj['sources'] = dict(obj['sources'], **{k: v for k, v in meta['sources'].items() if k.startswith('blm_')})
+        if key in epa:
+            if epa[key]['sites']:
+                obj['epa_sites'] = epa[key]['sites']
+            if epa[key]['cases']:
+                obj['epa_cases'] = epa[key]['cases']
+            obj['sources'] = dict(obj['sources'], **{k: v for k, v in meta['sources'].items() if k in ('frs_org', 'epa_cases', 'echo')})
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -333,6 +393,13 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['coal'] = dict(table(obj['coal'][:COAL_MAX]), total=len(obj['coal']), by=coal_by(obj['coal']))
         if obj.get('land'):
             obj['land'] = dict(table(obj['land'][:COAL_MAX]), total=len(obj['land']), by=coal_by(obj['land']))
+        if obj.get('epa_sites'):
+            v = obj['epa_sites']
+            obj['epa_sites'] = dict(table(v[:COAL_MAX]), total=len({s['frs'] for s in v}), rows_total=len(v), flagged=len({s['frs'] for s in v if s['level']}))
+        if obj.get('epa_cases'):
+            v = obj['epa_cases']
+            obj['epa_cases'] = dict(table(v[:COAL_MAX]), total=len(v), alone=sum(1 for c in v if len(c['parties']) == 1 and not c['others']),
+                                    federal_alone=sum(c['federal'] or 0 for c in v if len(c['parties']) == 1 and not c['others']))
         with open(os.path.join(out_dir, key + '.json'), 'w', encoding='utf-8') as fh:
             json.dump(obj, fh, separators=(',', ':'), ensure_ascii=False)
         stats[key[0]] += 1
@@ -441,6 +508,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'],
+                        'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],
                         'parents': stats['p'], 'built': meta['built'],
                         'corporate_pages': stats['f'], 'pages_with_lei_or_sec': stats['corp'],
                         'with_lei': sum(1 for v in corp.values() if 'lei' in v), 'with_sec': sum(1 for v in corp.values() if 'sec' in v),

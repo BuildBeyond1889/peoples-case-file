@@ -42,10 +42,11 @@ SOURCES = {
     'npdes_eff': ('EPA ICIS-NPDES effluent violations (national discharge readings over limits)', 'https://echo.epa.gov/files/echodownloads/npdes_eff_downloads.zip'),
     'npdes': ('EPA ICIS-NPDES permits (national water-discharge permits: status and dates)', 'https://echo.epa.gov/files/echodownloads/npdes_downloads.zip'),
     'cws_areas': ('EPA community water system service area boundaries (national)', 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/Water_System_Boundaries/FeatureServer/0/query'),
+    'epa_cases': ('EPA enforcement cases (ICIS federal enforcement and compliance)', 'https://echo.epa.gov/files/echodownloads/case_downloads.zip'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
-WITHHELD_RAW = {'sdwa'}
+WITHHELD_RAW = {'sdwa', 'epa_cases'}      # the case file names individuals in case titles and parties
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',
@@ -993,11 +994,16 @@ def suppress(d, items, counts):
     if d.get('land'):
         import blm_cases
         cols['land'] = blm_cases.COLS
+    if d.get('own') or d.get('cases'):
+        import epa_owners
+        cols.update({k: c for k, c in (('own', epa_owners.OWN_COLS), ('cases', epa_owners.CASE_COLS)) if d.get(k)})
     view = {k: [dict(zip(cols[k], r)) for r in d[k]] for k in cols}
     for sid, c in privacy.apply_suppressions(view, 'county.json', items).items():
         counts[sid] = counts.get(sid, 0) + c
     for k in cols:
         d[k] = [[x.get(c) for c in cols[k]] for x in view[k]]
+    if d.get('cases'):
+        epa_owners.drop_sites(d['cases'], {str(s['match']['value']) for s in items if s['match'].get('key') == 'frs' and s['scope'] == 'record'})
     return d
 
 
@@ -1079,6 +1085,25 @@ def main(argv):
             log('Water permit file not readable (permits left out this run):', repr(e))
             del src['npdes']
     fac, frs_fips, s_fac = epa_sites(p['echo'], cty, by_name, st_fips, water_health, eff, prm)
+    own, s_own, cas, s_cas = {}, {'error': 'not downloaded'}, {}, {'error': 'not downloaded'}
+    try:
+        import epa_owners
+        o_rows, s_own, m_own = epa_owners.owners_download(cache, max_age)
+        own = epa_owners.owners(o_rows, {x[0] for rows in fac.values() for x in rows if x})
+        s_own['listed_sites_with_owner'], src['frs_org'] = len(own), m_own
+        del o_rows
+    except Exception as e:
+        own = {}
+        log('EPA owners and operators not available (left out this run):', repr(e))
+    try:
+        import epa_owners
+        p['epa_cases'], m_cas = download('epa_cases', SOURCES['epa_cases'][1], cache, max_age)
+        cas, loose, s_cas = epa_owners.cases(p['epa_cases'], frs_fips)
+        write(os.path.join(cache, 'cases_no_county.json'), loose)
+        src['epa_cases'] = m_cas
+    except Exception as e:
+        cas = {}
+        log('EPA enforcement cases not available (left out this run):', repr(e))
     s_prm['on_listed_sites'] = len({q[0] for rows in fac.values() for x in rows if x for q in x[-2] or []})
     s_fac['water_permits'] = s_prm
     s_fac['discharge_readings'] = s_eff
@@ -1108,6 +1133,7 @@ def main(argv):
                   'epa_readings_over_limits': sum({e_['id']: e_['exceedances'] for x in listed if x[-1] for e_ in x[-1]}.values()),   # a permit shared by sites counts once
                   **(permit_counts(listed) if prm else {}), **(coal_permits.counts(coal.get(f, [])) if coal else {}),
                   **(blm_cases.counts(land.get(f, [])) if land else {}),
+                  **({'epa_with_owner': sum(1 for x in listed if x[0] in own)} if own else {}), **({'epa_cases': len(cas.get(f, []))} if cas else {}),
                   'epa_penalties_5y': shared_once(listed), 'epa_penalties_5y_site_sum': sum(x[10] for x in listed), 'mines': len(m), 'mines_active': sum(1 for x in m if x[6] == 'Active'),
                   'mine_citations': sum(x[14] for x in m), 'tri': len(t), 'tri_lbs': sum(x[9] for x in t),
                   'water_systems': len(w), 'water_health_last5': sum(x[7] for x in w),
@@ -1115,7 +1141,8 @@ def main(argv):
                   'ej_top_fifth': sum(1 for x in e if (x[20] or 0) >= 80), 'ej_top_fifth_people': sum(x[3] for x in e if (x[20] or 0) >= 80)}
         total += write(os.path.join(out, 'c', f + '.json'), suppress({
             'fips': f, 'name': c['name'], 'state': c['state'], 'center': c['center'], 'as_of': TODAY, 'counts': counts,
-            'fac': listed, 'mines': m, 'tri': t, 'water': w, 'ej': e, **({'coal': coal.get(f, [])} if coal else {}), **({'land': land.get(f, [])} if land else {})}, sup_items, sup_counts))
+            'fac': listed, 'mines': m, 'tri': t, 'water': w, 'ej': e, **({'coal': coal.get(f, [])} if coal else {}), **({'land': land.get(f, [])} if land else {}),
+            **({'own': [r for x in listed for r in own.get(x[0], ())]} if own else {}), **({'cases': cas.get(f, [])} if cas else {})}, sup_items, sup_counts))
         rows.append([f, c['name'], c['state'], c['center'][0], c['center'][1], c['radius_km'], counts['epa_listed'], counts['epa_high'],
                      counts['mines'], counts['tri'], counts['water_systems']])
     search = {'cols': ['kind', 'id', 'name', 'counties'], 'rows':
@@ -1126,11 +1153,12 @@ def main(argv):
     i_size = write(os.path.join(out, 'counties.json'), {'cols': ['fips', 'name', 'state', 'lon', 'lat', 'radius_km', 'epa', 'epa_high', 'mines', 'tri', 'water'], 'rows': rows})
     meta = {
         'built': TODAY, 'phase': 'A: national federal layer', 'sources': src,
-        'cols': {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS, 'ej': EJ_COLS, **({'coal': coal_permits.COLS} if coal else {}), **({'land': blm_cases.COLS} if land else {})},
+        'cols': {'fac': FAC_COLS, 'mines': MINE_COLS, 'tri': TRI_COLS, 'water': WATER_COLS, 'ej': EJ_COLS, **({'coal': coal_permits.COLS} if coal else {}), **({'land': blm_cases.COLS} if land else {}),
+                 **({'own': epa_owners.OWN_COLS} if own else {}), **({'cases': epa_owners.CASE_COLS} if cas else {})},
         'ej_weights': EJ_WEIGHTS,
         'flags': FLAG_LABELS, 'programs': PROGRAM_LABELS,
         'suppressions_applied': sup_counts,
-        'stats': {'epa': s_fac, 'mines': s_mn, 'tri': s_tr, 'water': s_wt, 'ej': s_ej, 'coal': s_coal, 'land': s_land, 'counties': len(cty)},
+        'stats': {'epa': s_fac, 'mines': s_mn, 'tri': s_tr, 'water': s_wt, 'ej': s_ej, 'coal': s_coal, 'land': s_land, 'owners': s_own, 'cases': s_cas, 'counties': len(cty)},
         'bytes': {'county_files': total, 'search': s_size, 'index': i_size},
         'rules': {
             'epa_listed': 'Active sites, plus inactive sites with any enforcement, penalty or informal action on record. Inactive sites with nothing on record are counted, not listed.',
@@ -1142,6 +1170,8 @@ def main(argv):
             'water': "Active community water systems, placed in each county they serve (EPA SDWIS). Where the county on record no longer exists (Connecticut's planning regions), placed by the system's mapped service area. Violations by distinct violation ID.",
             'coal': 'Coal mining permits as the federal surface-mining office (OSMRE) lists them from the state programs, one row per permit number, at whatever date each state last sent its data. Released = land reclaimed and bond returned; interim = a permit from the first years of the 1977 mining law or before; none = no status given. Names that may be individuals are withheld.',
             'land': 'Mining plans, exploration notices and coal cases on federal land as the Bureau of Land Management lists them, one row per case number, with the one holder BLM names. Names that may be individuals, and the titles of their cases, are withheld. Split-estate consents and closed cases with no company named are counted, not listed.',
+            'own': 'Owners, operators and parent companies as reported to EPA programs or state agencies (FRS). They can be old, and one site ID can cover several businesses. Only names that are plainly a company or a government body are kept.',
+            'cases': 'Formal enforcement cases EPA led, one row per case number. Amounts are for the whole case, which can cover many sites and name many parties: never add them up per site or per party. Parties that may be individuals are counted, not named, and case titles are not shown.',
             'location': 'loc_ok = 0 when a record\'s coordinates are far outside its county; such records are listed but not drawn on the map.',
             'county_from': 'c = the agency\'s county code, n = the agency\'s county name, l = estimated: the nearest county to the record\'s coordinates (within its state when known).',
             'penalties': 'Site penalties are ECHO\'s 5-year totals; one action can cover several sites. County totals count sites with the same amount and the same last formal-action date once (an estimate).',

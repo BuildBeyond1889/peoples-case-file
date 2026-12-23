@@ -14,6 +14,7 @@ import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blm_cases
+import epa_owners
 import national  # noqa: E402
 import privacy  # noqa: E402
 
@@ -53,9 +54,10 @@ def check(nat, prev_meta=None, today=None):
     if len(idx['rows']) < 3000:
         probs.append(f'only {len(idx["rows"])} counties in counties.json')
     items = privacy.load_suppressions()
-    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit', 'land': 'case'}
+    keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit', 'land': 'case', 'own': 'frs', 'cases': 'case'}
     totals = {k: 0 for k in keys}
-    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': [], 'land_names': []}
+    names = Names()
+    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': [], 'land_names': [], 'epa_names': []}
     files = 0
     for r in idx['rows']:
         p = os.path.join(nat, 'c', r[0] + '.json')
@@ -90,6 +92,8 @@ def check(nat, prev_meta=None, today=None):
                     hits['coal_names'].append(r[0])
                 if kind == 'land' and (o['withheld'] and (o['name'] or o['title']) or o['name'] and blm_cases.private(o['name'])):
                     hits['land_names'].append(r[0])
+                if kind == 'own' and names.get(o['name'], 0) != o['name'] or kind == 'cases' and any(names.get(x, 0) != x for x in o['parties']):
+                    hits['epa_names'].append(r[0])
                 lon, lat = o.get('lon'), o.get('lat')
                 if lon is not None and not (isinstance(lon, (int, float)) and -180 <= lon <= 180 and -90 <= lat <= 90):
                     hits['coords'].append(r[0])
@@ -152,6 +156,14 @@ def check(nat, prev_meta=None, today=None):
                 probs.append(f'{sect}.{key} dropped from {was} to {now} (more than {int(DROP_LIMIT * 100)}%)')
     print(f'National check: {files} county files; rows {totals}')
     return probs
+
+
+class Names(dict):
+    """name -> what epa_owners.company_name keeps of it: a published name must pass its own rule unchanged."""
+    def get(self, k, _=None):
+        if k not in self:
+            self[k] = epa_owners.company_name(k)
+        return self[k]
 
 
 def lost_sources(nat, prev):
