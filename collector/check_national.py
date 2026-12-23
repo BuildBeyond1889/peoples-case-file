@@ -13,6 +13,7 @@ Prints counts and file names only, never record values.
 import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import epa_companies  # noqa: E402
 import blm_cases
 import epa_owners
 import national  # noqa: E402
@@ -143,9 +144,28 @@ def check(nat, prev_meta=None, today=None):
                 if EMAIL.search(v) or PHONE.search(v):
                     hits['email' if EMAIL.search(v) else 'phone'].append('fam/' + fn)
                     break
+    eco, listed = os.path.join(nat, 'eco'), set()
+    if os.path.isdir(eco):            # pages for names only EPA's records have (collector/epa_companies.py)
+        for fn in sorted(os.listdir(eco)):
+            with open(os.path.join(eco, fn), encoding='utf-8') as fh:
+                for key, d in json.load(fh).items():
+                    listed.add(key)
+                    if epa_companies.bundle(key) != int(fn[:-5]):
+                        probs.append(f'eco/{fn}: a page in the wrong bundle')
+                    if names.get(d['name'], 0) != d['name'] or not epa_companies.legal(d['name'], ()):
+                        hits['epa_names'].append('eco/' + fn)
+                    for v in strings(d):
+                        if EMAIL.search(v) or PHONE.search(v):
+                            hits['email' if EMAIL.search(v) else 'phone'].append('eco/' + fn)
+                            break
+        with open(os.path.join(nat, 'names.json'), encoding='utf-8') as fh:
+            if {'e-' + r[0] for r in json.load(fh)['rows']} != listed:
+                probs.append('names.json does not match the pages in eco/')
+        if listed != {k for k in listed if k.startswith('e-')} or len(listed) != (meta.get('families') or {}).get('epa_names'):
+            probs.append('eco/: the number of pages does not match meta.json')
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith('fam/') else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/')) else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:

@@ -6,6 +6,7 @@ Writes <nat>/fam/<key>.json, one per company, and adds each key to search.json:
   c-<MSHA controller id>   every mine the company controls now (all states), the operators running them, and the
                            mines it controlled before (dates from MSHA's controller history)
   o-<MSHA operator id>     every mine the company operates now, and who controls each
+  e-<name>                 (in bundles, nat/eco) a company name only EPA's records have: see epa_companies.py
   p-<slug>                 every toxic-release facility that reports this parent company (EPA's standardized parent
                            name), with each facility's EPA compliance record and discharge readings over limits
 
@@ -25,6 +26,7 @@ import registry  # noqa: E402
 import money  # noqa: E402
 import lda as LDA  # noqa: E402
 import links  # noqa: E402
+import epa_companies as EC  # noqa: E402
 
 
 def real_id(v):
@@ -165,10 +167,11 @@ def land_link(nodes, rows, cache, cols, groups):
     return dict(out)
 
 
-def epa_link(nodes, sites, cases, groups):
+def epa_link(nodes, sites, cases, groups, rest=None):
     """{page key: {'sites': [...], 'cases': [...]}}: EPA sites whose owner, operator or parent on EPA's record has the page's
     legal name (legal form kept) in a state where the page has records, and EPA cases naming it as a party there; only when no
-    other company here fits (tpc-match-1.0)."""
+    other company here fits (tpc-match-1.0). rest, if given, collects what is left: {'sites': [row], 'cases': [(party, case)]}, and
+    'who', which gives the pages a name in some states belongs to."""
     by_name = defaultdict(set)
     for k, n in nodes.items():
         for x in registry.keys_of(n['names']):
@@ -184,13 +187,21 @@ def epa_link(nodes, sites, cases, groups):
         return hit if len({groups[k]['lead'] if k in groups else k for k in hit}) == 1 else ()
     out = defaultdict(lambda: {'sites': [], 'cases': []})
     for s in sites:
-        for k in who(s['owner'], (s['state'],)):
+        hit = who(s['owner'], (s['state'],))
+        for k in hit:
             out[k]['sites'].append(s)
+        if rest is not None and not hit:
+            rest['sites'].append(s)
+    if rest is not None:
+        rest['who'] = who
     for c in cases:
         me = defaultdict(list)
         for p in c['parties']:
-            for k in who(p, c['states']):
+            hit = who(p, c['states'])
+            for k in hit:
                 me[k].append(p)
+            if rest is not None and not hit:
+                rest['cases'].append((p, c))
         for k, mine in me.items():                    # this company's own name first: some cases have hundreds of parties
             out[k]['cases'].append(dict({a: b for a, b in c.items() if a != 'states'}, parties=mine + [p for p in c['parties'] if p not in mine]))
     for v in out.values():
@@ -295,8 +306,33 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         n['active'] = {r['id'] for r in rows if r['status'] == 'Active'}
         # states where it has something running or idle: an abandoned mine says nothing about a company registered there today
         n['live_states'] = n['states'] if k[0] == 'p' else {r['state'] for r in rows if r['status'] and 'abandon' not in r['status'].lower()}
+    # only the name the page shows: MSHA can file several companies' names under one ID, and another one's home state isn't this one's
+    shown = {k: dict(n, names={names[k]}) for k, n in nodes.items()}
+    p_loose = os.path.join(cache, 'cases_no_county.json')
+    if cols.get('cases') and os.path.exists(p_loose):
+        with open(p_loose, encoding='utf-8') as fh:
+            for st, x in json.load(fh):
+                c = dict(zip(cols['cases'], x))
+                if c['parties'] and st:
+                    case_rows.setdefault(c['case'], dict({k: v for k, v in c.items() if k != 'frs'}, fips=[], states={st}))
+    rest = {'sites': [], 'cases': []}
+    epa = epa_link(shown, own_rows, case_rows.values(), groups, rest)
+    # names only EPA's records have (epa_companies.py): each gets its own page, never joined to these
+    eco = EC.gather(rest, EC.county_words(idx.values()))
+    by_legal = defaultdict(set)
+    for k, n in shown.items():
+        for x in registry.keys_of(n['names']):
+            by_legal[x].add(groups[k]['lead'] if k in groups else k)
+    twins = defaultdict(list)                   # an existing page -> the leftover page of the same legal name
+    for k, p in eco.items():
+        p['same'] = sorted(by_legal.get(p['legal'], ()))
+        for t in p['same']:
+            twins[t].append(k)
+        names[k] = p['name']
     sec = corporate.load_sec(sec_dir) if sec_dir and os.path.isdir(os.path.join(sec_dir, 'c')) else None
-    corp, cfam = corporate.link(nodes, sec, gleif)
+    # A name-only page is tied to a register entry or SEC filer only if that name is the only one of its kind there. One that shares
+    # its name with an existing page is left to that page.
+    corp, cfam = corporate.link(dict(nodes, **{k: {'names': {p['name']}, 'states': p['states'], 'alone': True} for k, p in eco.items() if not p['same']}), sec, gleif)
     if sec:
         sm = json.load(open(os.path.join(sec_dir, 'meta.json'), encoding='utf-8'))
         meta['sources']['sec_ex'] = {'title': 'SEC EDGAR: listed companies, annual-report subsidiaries (Exhibit 21), mine-safety exhibits (Exhibit 95)',
@@ -307,8 +343,6 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         meta['sources'].update(gleif.get('meta', {}))
     # State registers (registry.REG): where the company was formed
     regs, rstats = {}, {}
-    # only the name the page shows: MSHA can file several companies' names under one ID, and another one's home state isn't this one's
-    shown = {k: dict(n, names={names[k]}) for k, n in nodes.items()}
     wanted = {x for n in shown.values() for x in registry.keys_of(n['names'])}
     for st, (path, src) in (reg_files or {}).items():
         regs[st] = registry.load(st, path, wanted)
@@ -326,20 +360,36 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     stats['coal_pages'] = len(coal)
     land = land_link(shown, land_rows, cache, cols, groups)
     stats['land_pages'] = len(land)
-    p_loose = os.path.join(cache, 'cases_no_county.json')
-    if cols.get('cases') and os.path.exists(p_loose):
-        with open(p_loose, encoding='utf-8') as fh:
-            for st, x in json.load(fh):
-                c = dict(zip(cols['cases'], x))
-                if c['parties'] and st:
-                    case_rows.setdefault(c['case'], dict({k: v for k, v in c.items() if k != 'frs'}, fips=[], states={st}))
-    epa = epa_link(shown, own_rows, case_rows.values(), groups)
     stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
     stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
+    # companies EPA's record names at the same site
+    at, lead_of = defaultdict(list), lambda k: groups[k]['lead'] if k in groups else k
+    for k, v in epa.items():
+        for s in v['sites']:
+            at[s['frs']].append((lead_of(k), s['roles'], s))
+    for k, p in eco.items():
+        for s in p['sites']:
+            at[s['frs']].append((k, s['roles'], s))
+    pairs = EC.together(at)
+    beside = defaultdict(list)
+    for (a, b), e in pairs.items():
+        beside[a].append((b, e))
+    for v in beside.values():
+        v.sort(key=lambda x: (-x[1]['k'], names[x[0]]))
     MKEYS = [k for k in ('usas', 'fec', 'lda') if k in meta['sources']]
     if money_in.get('lda_issues'):
         meta['lda_issues'] = money_in['lda_issues']
     ref = lambda k: {'key': k, 'name': names[k], 'kind': companies.KIND[k[0]]}
+
+    def near(key, obj):
+        """The companies named at the same EPA sites, and the pages with the same legal name that nothing ties to this one."""
+        if lead_of(key) == key and beside.get(key):
+            v = beside[key]
+            obj['beside'] = [dict(ref(b), sites=e['k'], mine=e['m']['a'], theirs=e['m']['b'], frs=e['m']['frs'], site=e['m']['name'], fips=e['m']['fips']) for b, e in v[:EC.WITH_MAX]]
+            obj['beside_total'] = len(v)
+        same = eco[key]['same'] if key in eco else twins.get(key, [])
+        if same:
+            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {})) for k in same]
 
     def write(key, obj):
         """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
@@ -378,6 +428,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             if epa[key]['cases']:
                 obj['epa_cases'] = epa[key]['cases']
             obj['sources'] = dict(obj['sources'], **{k: v for k, v in meta['sources'].items() if k in ('frs_org', 'epa_cases', 'echo')})
+        near(key, obj)
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -465,10 +516,55 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                'foreign_parents': sorted({r['foreign_parent'] for r in facs if r['foreign_parent']})}
         write('p-' + pid, {'kind': 'parent', 'id': pid, 'name': names['p-' + pid], 'as_of': meta['built'], 'sources': src_p,
                            'totals': tot, 'facilities': facs})
+    done = {}
+    src_e = pick(('frs_org', 'epa_cases', 'echo'))
+    for k, p in eco.items():
+        obj = {'kind': 'epa', 'id': k[2:], 'name': p['name'], 'also': p['names'], 'as_of': meta['built'], 'sources': src_e}
+        near(k, obj)
+        if k in corp:
+            c = dict(corp[k])
+            fids = c.pop('families', [])
+            if fids:
+                c['families'] = [{'id': f, 'name': cfam[f]['name'], 'pages': len(cfam[f]['members'])} for f in fids]
+            obj['corporate'] = c
+            obj['sources'] = dict(src_e, **{x: v for x, v in meta['sources'].items() if x.startswith('gleif_') or x == 'sec_ex'})
+        obj.update(epa_sites=p['sites'], epa_cases=p['cases'])
+        if sup:
+            box = [obj]
+            for fname in ('county.json', 'family.json'):
+                for sid, c in privacy.apply_suppressions(box, fname, sup).items():
+                    stats['sup:' + sid] += c
+            if not box or not obj['epa_sites'] and not obj['epa_cases']:
+                continue
+        v, cs = obj['epa_sites'], obj['epa_cases']
+        obj['totals'] = EC.totals({'sites': v, 'cases': cs})
+        one = [c for c in cs if len(c['parties']) == 1 and not c['others']]
+        obj['epa_sites'] = dict(table(v[:EC.SITE_MAX]), total=len(v), rows_total=len(v), flagged=obj['totals']['flagged'])
+        obj['epa_cases'] = dict(table(cs[:COAL_MAX]), total=len(cs), alone=len(one), federal_alone=sum(c['federal'] or 0 for c in one))
+        pages[k] = links.light(obj)
+        done[k] = obj
+        keys.add(k)
+    shutil.rmtree(os.path.join(nat, 'eco'), ignore_errors=True)
+    EC.save(nat, done)
+    stats['e'] = len(done)
+    with open(os.path.join(nat, 'names.json'), 'w', encoding='utf-8') as fh:      # the search list for these pages
+        json.dump({'cols': ['id', 'name', 'sites', 'cases', 'states'], 'rows': [[k[2:], d['name'], d['totals']['sites'], d['totals']['cases'], ' '.join(d['totals']['states'])]
+                                                                             for k, d in sorted(done.items())]}, fh, separators=(',', ':'), ensure_ascii=False)
+    words = EC.county_words(idx.values())
+    memo = {}
+
+    def page_of(name, st):
+        if (name, st) not in memo:
+            hit = rest['who'](name, (st,))
+            x = None if hit else EC.legal(name, (st,), words)
+            memo[name, st] = lead_of(min(hit)) if hit else EC.key_of(x) if x else None
+        return memo[name, st]
+    stats['named_links'] = EC.mark(nat, cols, page_of, keys)
     stats['o_single'] = sum(1 for k, rows in op.items() if len(rows) == 1 and 'o-' + k in keys)
     kfips = {'c-' + k: {r['fips'] for r in v} for k, v in ctl.items()}
     kfips.update({'o-' + k: {r['fips'] for r in v} for k, v in op.items()})
     kfips.update({'p-' + k: {f for f, _, _ in v} for k, v in par.items()})
+    kfips.update({k: {s['fips'] for s in eco[k]['sites']} for k in done})
     fam_rows = []
     for fid, f in cfam.items():               # one small page per corporate family (2+ of our pages)
         mem = [dict(ref(k), via=f['via'].get(k, []), lei=(corp[k].get('lei') or {}).get('lei'), sec=(corp[k].get('sec') or {}).get('cik'))
@@ -504,12 +600,13 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             for sid, c in privacy.apply_suppressions(ms, fname, sup).items():
                 stats['sup:' + sid] += c
 
-    lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None)
+    lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None, pairs)
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],
-                        'parents': stats['p'], 'built': meta['built'],
+                        'parents': stats['p'], 'epa_names': stats['e'], 'epa_names_multi_state': sum(1 for d in done.values() if len(d['totals']['states']) > 1),
+                        'epa_names_with_lei_or_sec': sum(1 for k in done if k in corp), 'beside': sum(1 for a, b in pairs if a < b), 'county_names_linked': stats['named_links'], 'built': meta['built'],
                         'corporate_pages': stats['f'], 'pages_with_lei_or_sec': stats['corp'],
                         'with_lei': sum(1 for v in corp.values() if 'lei' in v), 'with_sec': sum(1 for v in corp.values() if 'sec' in v),
                         'with_sec_mine_exhibit': sum(1 for v in corp.values() if 'sec_reports' in v),

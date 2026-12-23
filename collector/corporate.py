@@ -166,8 +166,11 @@ def gleif_download(cache, max_age_days=6):
 
 
 # ------------------------------------------------------------- linking ----
-def unique_match(keys, index, page_states, extra_ok=lambda e: False):
-    """Entities with one of these legal keys, corroborated by a shared state (or extra_ok). One only, else None."""
+def unique_match(keys, index, page_states, extra_ok=lambda e: False, alone=False):
+    """Entities with one of these legal keys, corroborated by a shared state (or extra_ok). One only, else None.
+    alone: also no other entity anywhere in the index may have the name (for pages that are only a name, in many states)."""
+    if alone and len({e.get('lei') or e.get('cik') for k in keys for e in index.get(k, [])}) != 1:
+        return None
     hits = {}
     for k in keys:
         for e in index.get(k, []):
@@ -209,7 +212,7 @@ def link(nodes, sec=None, gleif=None):
                                             'url': next((f['url'] for m in ms[:1] for f in smines[m] if f['cik'] == c), None)}
                                            for c, ms in sorted(ex95.items(), key=lambda kv: -len(kv[1]))][:10]
             ex95 = {c: ms for c, ms in ex95.items() if c in most}
-            hit = unique_match(lk(n['names']), by_name, n['states'], lambda e, x=ex95: e['cik'] in x)
+            hit = unique_match(lk(n['names']), by_name, n['states'], lambda e, x=ex95: e['cik'] in x, alone=n.get('alone'))
             if hit:
                 c, k = hit
                 why = [f'same legal name ({k!r})']
@@ -229,6 +232,8 @@ def link(nodes, sec=None, gleif=None):
                     p = co.get(pc)
                     if not p or (out[key].get('sec') or {}).get('cik') == pc:
                         continue
+                    if n.get('alone') and len({x for _, x in subs[k]}) != 1:      # several filers list a subsidiary by this name
+                        continue
                     if (p['states'] & n['states']) or pc in ex95:
                         found.append({'cik': pc, 'name': p['name'], 'as': sub, 'url': p.get('subs_src'),
                                       'why': f'same legal name ({k!r}); ' + ('its SEC mine-safety exhibit lists these mines' if pc in ex95
@@ -239,7 +244,7 @@ def link(nodes, sec=None, gleif=None):
     if gleif:
         us = gleif_us(gleif['lei2'])
         for key, n in nodes.items():
-            hit = unique_match(lk(n['names']), us, n['states'])
+            hit = unique_match(lk(n['names']), us, n['states'], alone=n.get('alone'))
             if hit:
                 e, k = hit
                 why = [f'same legal name ({k!r})']

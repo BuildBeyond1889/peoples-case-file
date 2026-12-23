@@ -7,7 +7,7 @@
   const GROUPS = {                 // chip label, column (0 owners, 2 tied to the company, 3 run by the opened company)
     own: ['Parents and owners', 0], ctl: ['Controls its mines (MSHA)', 0], sec: ['Reports its mines to the SEC', 0],
     op: ['Runs its mines (MSHA)', 2], fam: ['Same corporate family', 2], sam: ['Name it as their parent (SAM.gov)', 2],
-    mine: ['Mines', 2], fac: ['Facilities (EPA toxic releases)', 2], past: ['Mines it had before', 2],
+    mine: ['Mines', 2], fac: ['Facilities (EPA toxic releases)', 2], past: ['Mines it had before', 2], side: ['Named at the same EPA sites', 2], esite: ['EPA sites', 2],
   };
   const pl = (H, x, one, many) => `${H.n(x)} ${x === 1 ? one : many}`;
 
@@ -83,6 +83,12 @@
     // toxic-release facilities that name this company as their parent
     for (const p of parts) if (p.kind === 'parent') for (const x of H.rowsOf(p.facilities)) add({ id: 'tri-' + x.tri, g: 'fac', name: x.name, sub: `${x.city ? H.title(x.city) + ', ' : ''}${x.state} · ${H.lbs(x.lbs)}`, tone: x.epa && x.epa.level ? 'flag' : 'fac', fips: x.fips, src: ['tri'], st: x.state, ties: x.year ? [{ f: x.year + '-01-01', t: x.year + '-12-31' }] : null,
       text: [`The facility reported ${p.name} to EPA as its parent company${x.year ? ` for ${x.year}` : ''}.`, x.epa && x.epa.level ? `It has a ${x.epa.level === 2 ? 'high-priority ' : ''}silence flag on its EPA compliance record.` : ''] });
+
+    // companies EPA's record names at the same sites (undated, so drawn as an indirect link), and a name-only page's own sites
+    for (const p of parts) for (const x of p.beside || []) add({ id: x.key, g: 'side', key: x.key, name: x.name, sub: `at ${pl(H, x.sites, 'site', 'sites')}`, weak: true, src: ['frs_org'],
+      text: [`EPA’s record names both at ${H.n(x.sites)} site${x.sites === 1 ? '' : 's'}. At ${x.site}, it gives ${me} as ${H.role(x.mine)} and ${x.name} as ${H.role(x.theirs)}.`, 'EPA gives no dates, so one can have followed the other. It doesn’t mean either owns the other.'] });
+    for (const p of parts) if (p.kind === 'epa') for (const x of H.rowsOf(p.epa_sites)) add({ id: 'frs-' + x.frs, g: 'esite', name: x.name, sub: `${H.role(x.roles)} · ${x.state}`, tone: x.level ? 'flag' : 'fac', fips: x.fips, idText: 'FRS ' + x.frs, st: x.state, src: ['frs_org'],
+      text: [`EPA’s record gives ${x.owner} as the ${H.role(x.roles)} of this site.`, x.level ? `It has a ${x.level === 2 ? 'high-priority ' : ''}silence flag on its EPA compliance record.` : ''] });
 
     // the rest of its corporate family: a shared top company, not a direct link
     for (const f of fams) for (const m of f.members || []) if (!mine.has(m.key) && !(d.company && d.company.members.some((x) => x.key === m.key)))

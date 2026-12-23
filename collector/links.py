@@ -2,7 +2,7 @@
 
 Every edge is one statement from an official record, carrying what the page needs to show it. Never an edge from
 names alone, never a person: only companies that have a page, plus the register (GLEIF) and SEC entries tied to them.
-Levels: 1 what records say now; 2 also past or out-of-date links; 3 also mines that passed from one company to another,
+Levels: 1 what records say now; 2 also past, out-of-date or undated links; 3 also mines that passed from one company to another,
 and SEC filers that list only a few of a company's mines (a sale, a swap, or a contractor).
 """
 from collections import defaultdict
@@ -36,8 +36,9 @@ def handovers(rows, who, keys, prefix):
     return out
 
 
-def build(pages, lead, ctl_hist, op_hist, scrub=None):
-    """pages {key: light(page)}, lead {key: joined company's main page}; scrub(list) drops suppressed mine records in place."""
+def build(pages, lead, ctl_hist, op_hist, scrub=None, beside=None):
+    """pages {key: light(page)}, lead {key: joined company's main page}; scrub(list) drops suppressed mine records in place;
+    beside {(page, page): {'k', 'm'}} from epa_companies.together."""
     at = lambda k: lead.get(k, k)
     nodes, edges = {}, {}
 
@@ -97,6 +98,14 @@ def build(pages, lead, ctl_hist, op_hist, scrub=None):
         for u in p['sam']:
             for q in uei.get(u, ()):
                 add(k, q, 'sam', 1)
+
+    # EPA's record names both at the same site. EPA gives no dates for owners, so this is never a level-1 (current) link.
+    ex = [dict(e['m'], pair=p, k=e['k']) for p, e in sorted((beside or {}).items()) if p[0] < p[1] and p[0] in pages and p[1] in pages]
+    if scrub:
+        scrub(ex)
+    for m in ex:
+        (a, b), k = m['pair'], m['k']
+        add(a, b, 'site', 2, k=k, m={x: m[x] for x in ('frs', 'name', 'a', 'b')})
 
     # who ran a mine for whom, as MSHA's history states it, where that isn't also true now
     ran, seen = defaultdict(dict), {}

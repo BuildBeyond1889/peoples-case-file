@@ -4,8 +4,8 @@
 (function () {
   'use strict';
   const MAX = 8, KEEP = 6;
-  const LEVELS = [[1, 'Current records only'], [2, 'Past links too'], [3, 'Mines that changed hands too']];
-  const cost = (x) => (x.t === 'fam' ? 16 : 10);          // a direct record beats "same corporate family"
+  const LEVELS = [[1, 'Current records only'], [2, 'Past or undated links too'], [3, 'Mines that changed hands too']];
+  const cost = (x) => (x.t === 'fam' || x.t === 'site' ? 16 : 10);          // a direct record beats "same corporate family"
 
   function index(d) {
     const nodes = new Map(d.nodes.map((x) => [x.id, x])), adj = new Map();
@@ -50,11 +50,12 @@
       case 'ex21': return { text: `${B}’s latest annual report (Exhibit 21) lists “${x.as}” as a subsidiary.`, tag: 'now', src: ['sec_ex'], url: x.url };
       case 'ex95': return { text: `${B}’s annual report (Exhibit 95, mine safety) lists ${H.n(x.k)} of ${A}’s mines${x.of ? ` (it has ${H.n(x.of)} active)` : ''}.${x.lv === 3 ? ' A few shared mines can be a sale, a swap, or a contractor reporting where it works. It doesn’t make it an owner.' : ''}`, tag: x.lv === 3 ? 'weak link' : 'now', src: ['sec_ex'], url: x.url };
       case 'fam': return { text: `${B} is tied to the corporate family of ${A} through ${(x.via || []).join(' and ')}.`, tag: 'now', src: ['gleif_rr', 'sec_ex'] };
+      case 'site': return { text: `EPA’s record names both at ${H.n(x.k)} site${x.k === 1 ? '' : 's'}. At ${m.name} (FRS ${m.frs}), it gives ${A} as ${H.role(m.a)} and ${B} as ${H.role(m.b)}. EPA gives no dates, so one can have followed the other.`, tag: 'same site, no dates', src: ['frs_org'] };
       case 'sam': return { text: `${B} named ${A} as its parent company in SAM.gov, the government’s registry of contractors.`, tag: 'now', src: ['usas'] };
       default: return { text: '', tag: '', src: [] };
     }
   }
-  const KIND = { c: 'mine controller (MSHA)', o: 'mine operator (MSHA)', p: 'parent company reported to EPA', f: 'corporate family', lei: 'global company register entry', cik: 'SEC filer' };
+  const KIND = { c: 'mine controller (MSHA)', o: 'mine operator (MSHA)', p: 'parent company reported to EPA', e: 'company name in EPA records', f: 'corporate family', lei: 'global company register entry', cik: 'SEC filer' };
 
   // H: { e, n, src, companies(q) -> [{ key, name, what }], label(key) -> { key, name } | null }
   function render(el, ix, a, b, H) {
@@ -73,7 +74,7 @@
       const tabs = `<div class="rg-chips" role="group" aria-label="Which records to use">${LEVELS.map(([, l], i) => `<button type="button" data-lv="${i}" aria-pressed="${i === at}"${chains[i].length ? '' : ' disabled'}>${e(l)} <span>${count(chains[i])}</span></button>`).join('')}</div>`;
       if (at < 0) return `${tabs}<p><b>No chain found</b> within ${MAX} links in the records we have. That is not proof there is no connection: most private companies report no parent anywhere public.</p>`;
       const c = chains[at], p = c[pick % c.length];
-      const only = !chains[0].length ? (at === 1 ? '<p><b>No current record connects them.</b> This chain uses past or out-of-date links.</p>' : '<p><b>No ownership or operating record connects them.</b> This chain needs a mine that went from one company to another, or a weak link. That is a fact about the mine, not a tie between the companies.</p>') : '';
+      const only = !chains[0].length ? (at === 1 ? '<p><b>No current record connects them.</b> This chain uses past, undated or out-of-date links.</p>' : '<p><b>No ownership or operating record connects them.</b> This chain needs a mine that went from one company to another, or a weak link. That is a fact about the mine, not a tie between the companies.</p>') : '';
       return `${tabs}${only}<div class="pt">${card(a)}${p.map((s) => step(s) + card(s.to)).join('')}</div>
         ${c.length > 1 ? `<p><button type="button" class="btn" data-next>Show another chain this short (${(pick % c.length) + 1} of ${c.length}${c.length === KEEP ? '+' : ''})</button></p>` : ''}
         <p class="muted-s">Each link is a separate record. A chain doesn’t mean the two companies at its ends work together or answer for each other, and the longer it is, the less it says. “Linked to” never means “did this”.</p>`;
@@ -82,7 +83,7 @@
     el.innerHTML = `<div class="fp-wrap prose wide"><div class="fp-crumb"><a href="#">Home</a> / <span>How two companies are connected</span></div>
       <header><p class="eyebrow">CONNECTIONS</p><h1 class="serif">How are they connected?</h1></header>
       <div class="pt-pick">${field(0)}${field(1)}</div><div class="pt-out" aria-live="polite">${result()}</div>
-      <p class="note">Not legal advice. Covers companies with a page here: mine controllers and operators, and parents of toxic-release facilities. People are never included. <a href="#how">How this works</a> · <a href="#corrections">Request a correction</a>.</p></div>`;
+      <p class="note">Not legal advice. Covers companies with a page here: mine controllers and operators, parents of toxic-release facilities, and company names in EPA’s records. Two companies with the same name can share a page of that last kind. People are never included. <a href="#how">How this works</a> · <a href="#corrections">Request a correction</a>.</p></div>`;
     const out = el.querySelector('.pt-out');
     out.onclick = (ev) => { const l = ev.target.closest('[data-lv]');
       if (l) { at = +l.dataset.lv; pick = 0; out.innerHTML = result(); out.querySelector(`[data-lv="${at}"]`).focus(); }

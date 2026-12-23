@@ -46,7 +46,8 @@
       d.cases = meta.cols.cases && d.cases ? d.cases.map((r) => obj(meta.cols.cases, r)) : [];
       const at = new Map(d.fac.map((x) => [x.frs, x]));
       for (const r of (meta.cols.own && d.own) || []) { const o = obj(meta.cols.own, r), x = at.get(o.frs); if (x) (x.own = x.own || []).push(o); }
-      for (const c of d.cases) { c.at = c.frs.map((f) => at.get(f)).filter(Boolean); for (const x of c.at) (x.cases = x.cases || []).push(c); }
+      for (const x of d.fac) if (x.own) x.pg = d.pages;                        // which of these names have a company page
+      for (const c of d.cases) { c.pg = d.pages; c.at = c.frs.map((f) => at.get(f)).filter(Boolean); for (const x of c.at) (x.cases = x.cases || []).push(c); }
       d.land = meta.cols.land && d.land ? d.land.map((r) => obj(meta.cols.land, r)) : [];
       d.coal = meta.cols.coal && d.coal ? d.coal.map((r) => obj(meta.cols.coal, r)) : [];
       const wn = Object.fromEntries(d.water.map((w) => [w.pwsid, w.name]));     // names for the EJ drinking-water line
@@ -131,11 +132,12 @@
   const LAWS = { CAA: 'Clean Air Act', CWA: 'Clean Water Act', RCRA: 'hazardous waste (RCRA)', TSCA: 'toxic substances (TSCA)', CERCLA: 'Superfund (CERCLA)', SDWA: 'Safe Drinking Water Act', EPCRA: 'chemical reporting (EPCRA)', FIFRA: 'pesticides (FIFRA)' };
   const caseUrl = (id) => 'https://echo.epa.gov/enforcement-case-report?id=' + encodeURIComponent(id);
   const casePen = (c) => [c.federal ? usd(c.federal) + ' federal penalty' : '', c.state_local ? usd(c.state_local) + ' state or local penalty' : ''].filter(Boolean).join(' + ');
-  const parties = (c) => { const p = c.parties || [], o = c.others || 0; return p.length ? p.slice(0, 4).map(e).join('; ') + (p.length > 4 ? ` and ${n(p.length - 4)} more` : '') + (o ? ` (and ${n(o)} not named here)` : '') : o ? `${n(o)} part${o === 1 ? 'y' : 'ies'}, not named here (the name isn’t plainly a company’s)` : 'no party given'; };
+  const nameLink = (x, pg) => (pg && pg[x] ? `<a href="#company/${e(pg[x])}">${e(x)}</a>` : e(x));
+  const parties = (c) => { const p = c.parties || [], o = c.others || 0; return p.length ? p.slice(0, 4).map((x) => nameLink(x, c.pg)).join('; ') + (p.length > 4 ? ` and ${n(p.length - 4)} more` : '') + (o ? ` (and ${n(o)} not named here)` : '') : o ? `${n(o)} part${o === 1 ? 'y' : 'ies'}, not named here (the name isn’t plainly a company’s)` : 'no party given'; };
   const caseRow = (c) => `<li data-t="${e([c.case, ...(c.parties || []), ...(c.at || []).map((x) => x.name), ...(c.laws || []), c.year].filter(Boolean).join(' ').toLowerCase())}"><span><b>${parties(c)}</b> <span class="muted-s"><a href="${e(caseUrl(c.case))}" target="_blank" rel="noopener">EPA case ${e(c.case)} ↗</a>${c.year ? ' · fiscal year ' + e(c.year) : ''}${c.court ? ' · in court' : ''}</span><br><span class="muted-s">${[(c.laws || []).map((l) => e(LAWS[l] || l)).join(', '), c.at && c.at.length ? 'site: ' + c.at.slice(0, 3).map((x) => e(x.name)).join('; ') + (c.at.length > 3 ? ` and ${n(c.at.length - 3)} more here` : '') : '', c.sites > 1 ? `covers ${n(c.sites)} sites` : '', c.settled ? 'settled ' + e(c.settled) : '', c.cost ? usd(c.cost) + ' for required work' : '', c.sep ? usd(c.sep) + ' for environmental projects' : ''].filter(Boolean).join(' · ')}</span></span><span class="count">${casePen(c) || 'no penalty listed'}<br>${e(c.outcome || c.status || 'no outcome recorded')}</span></li>`;
   const CASE_NOTE = 'Formal cases EPA led, from its enforcement case file; most state cases are not in it. Amounts are for the whole case, which can cover several sites and companies, so don’t add them up. Being named in a case is not proof of a violation: some were settled without admitting one, withdrawn or dismissed.';
   const OWN_NOTE = 'As reported to EPA or a state agency. It can be out of date, and one EPA site ID can cover several businesses.';
-  const ownHtml = (x) => (x.own ? `<h3 class="fp-sub" style="margin-top:18px">Who runs it, as reported to EPA</h3><ul class="clean">${x.own.slice(0, 8).map((o) => `<li><b>${e(o.name)}</b> <span class="muted-s">${roleText(o.roles)} · source: ${e(o.program)}</span></li>`).join('')}</ul>${x.own.length > 8 ? `<p class="muted-s">and ${n(x.own.length - 8)} more on record</p>` : ''}<p class="note">${OWN_NOTE}</p>` : meta.sources.frs_org ? '<p class="muted-s">No company or government owner on record at EPA. Names that may be individuals are not shown.</p>' : '')
+  const ownHtml = (x) => (x.own ? `<h3 class="fp-sub" style="margin-top:18px">Who runs it, as reported to EPA</h3><ul class="clean">${x.own.slice(0, 8).map((o) => `<li><b>${nameLink(o.name, x.pg)}</b> <span class="muted-s">${roleText(o.roles)} · source: ${e(o.program)}</span></li>`).join('')}</ul>${x.own.length > 8 ? `<p class="muted-s">and ${n(x.own.length - 8)} more on record</p>` : ''}<p class="note">${OWN_NOTE}</p>` : meta.sources.frs_org ? '<p class="muted-s">No company or government owner on record at EPA. Names that may be individuals are not shown.</p>' : '')
     + (x.cases ? `<h3 class="fp-sub" style="margin-top:18px">EPA enforcement cases (${n(x.cases.length)})</h3><ul class="list">${x.cases.slice(0, 10).map(caseRow).join('')}</ul>${x.cases.length > 10 ? `<p class="muted-s">The latest 10 are shown; the county page lists them all.</p>` : ''}<p class="note">${CASE_NOTE}</p>` : '');
 
   // Discharge readings over limits (EPA ICIS-NPDES, last 3 years): same layout as the pilot's permit cards.
@@ -507,6 +509,12 @@
         strip = [[n(t.facilities), 'facilities'], [n((t.states || []).length), 'states'], [lbs(t.lbs), 'released, ' + e(meta.sources.tri.year)], [lbs(t.carcinogen_lbs), 'carcinogens'], [n(t.flagged), 'with silence flags'], [n(t.readings_over_limits), 'discharge readings over limits, 3 yrs']];
         body = `${t.foreign_parents && t.foreign_parents.length ? `<p>Foreign parent reported by some facilities: <b>${t.foreign_parents.map(e).join(', ')}</b></p>` : ''}
           <article><h2>Facilities (${n(facs.length)})</h2><p class="muted-s">Largest releases first. Parent company as each facility reported it to EPA (EPA’s standardized name); a facility can report a different parent next year.</p>${table(facs, '', facLi, 'cf-fac-' + d.kind[0])}</article>`;
+      } else if (d.kind === 'epa') {
+        const many = t.states.length > 1, cs = d.epa_cases || {}, terr = t.states.some((s) => /^(DC|PR|VI|GU|AS|MP)$/.test(s)), stw = terr ? 'states and territories' : 'states';
+        head = 'COMPANY NAME · AS WRITTEN IN EPA’S RECORDS';
+        lede = `EPA’s records use the name ${e(d.name)} for ${[t.sites ? `the owner, operator or parent company of ${n(t.sites)} site${t.sites === 1 ? '' : 's'}` : '', t.cases ? `a party in ${n(t.cases)} enforcement case${t.cases === 1 ? '' : 's'}` : ''].filter(Boolean).join(', and for ')}, in ${many ? n(t.states.length) + ' ' + stw : e(STATES[t.states[0]] || t.states[0])}.${t.flagged ? ` ${n(t.flagged)} of the sites ha${t.flagged === 1 ? 's' : 've'} a silence flag${t.high ? ` (${n(t.high)} high priority)` : ''}.` : ''} ${many ? '<b>This page is about a name, which may be more than one company.</b> EPA gives companies no ID number, and two businesses in different states can have the same name.' : 'EPA gives companies no ID number, so this page goes by the exact legal name.'}`;
+        strip = [[n(t.sites), t.sites === 1 ? 'EPA site' : 'EPA sites'], [n(t.states.length), t.states.length === 1 ? 'state' : stw], [n(t.flagged), 'with silence flags'], [n(t.penalized), 'penalized, last 5 yrs'], [n(t.cases), 'EPA cases']].concat(cs.federal_alone ? [[usd(cs.federal_alone), 'federal penalties, as the only party']] : []);
+        body = `${d.also && d.also.length ? `<p class="muted-s">Also written: ${d.also.map(e).join('; ')}</p>` : ''}${many ? `<article><h2>State by state (${n(t.states.length)})</h2><p class="muted-s">Most sites first. A case that covers several states is counted in each.</p><details${t.states.length < 9 ? ' open' : ''}><summary>All ${n(t.states.length)} ${stw}</summary><table class="mtab"><thead><tr><th>State</th><th>Sites</th><th>With silence flags</th><th>EPA cases</th></tr></thead><tbody>${t.by_state.map(([s, a, b, c]) => `<tr><td>${e(STATES[s] || s)}</td><td>${n(a)}</td><td>${n(b)}</td><td>${n(c)}</td></tr>`).join('')}</tbody></table></details></article>` : ''}`;
       } else {
         head = isC ? `MINE CONTROLLER · MSHA ID ${e(d.id)}` : `MINE OPERATOR · MSHA ID ${e(d.id)}`;
         lede = `MSHA lists ${e(d.name)} as the current ${isC ? 'controller' : 'operator'} of ${n(t.mines)} mine${t.mines === 1 ? '' : 's'} (${n(t.active)} active) in ${n((t.states || []).length)} state${(t.states || []).length === 1 ? '' : 's'} (${e(states)}) and ${n(t.counties)} count${t.counties === 1 ? 'y' : 'ies'}. MSHA has issued ${t.mines === 1 ? 'that mine' : 'those mines'} ${n(t.citations)} citations over the years (${n(t.sig_sub)} significant and substantial, ${n(t.last5)} in the last 5 years), with ${usd(t.proposed)} in proposed penalties and ${usd(t.paid)} paid. These totals are ${t.mines === 1 ? 'the' : 'each'} mine’s whole record, including any years under earlier ${isC ? 'controllers' : 'operators'}: they are linked to the mine${t.mines === 1 ? '' : 's'}, not all to this company.`;
@@ -516,19 +524,19 @@
           <article><h2>Mines now (${n(mines.length)})</h2><p class="muted-s">Active first, then by citations.</p>${table(mines, '', mineLi, 'cf-mine-' + d.kind[0])}</article>
           ${past.length ? `<article><h2>Mines it ${isC ? 'controlled' : 'ran'} before (${n(d.past_total)})</h2><p class="muted-s">From MSHA’s ${isC ? 'controller' : 'operator'} history, most recent first. Dates as MSHA records them; a blank date is unknown, not ongoing.</p>${table(past, '', pastLi, 'cf-past-' + d.kind[0])}</article>` : ''}`;
       }
-    const cover = d.kind === 'parent' ? 'Facilities that report this parent to EPA, with each one’s EPA compliance record and discharge readings (linked by EPA ID)' : 'Mines MSHA lists under this company, with citations and penalties (linked by MSHA ID)';
+    const cover = d.kind === 'epa' ? 'EPA sites that name it as owner, operator or parent, and EPA enforcement cases that name it as a party, by exact legal name' : d.kind === 'parent' ? 'Facilities that report this parent to EPA, with each one’s EPA compliance record and discharge readings (linked by EPA ID)' : 'Mines MSHA lists under this company, with citations and penalties (linked by MSHA ID)';
     const coal = rowsOf(d.coal), cb = (d.coal && d.coal.by) || {};
     const coalLi = (x) => cpRow(x).replace('</span><span class="count', `<br><span class="muted-s">${x.fips ? cplace(x.fips) : e(STATES[x.state] || x.state)} · ${x.via === 'mine' ? 'matched by MSHA mine ID' : 'matched by legal name and state'}</span></span><span class="count`);
     if (coal.length) body += `<article><h2>Coal mining permits (${n(d.coal.total)})</h2><p class="muted-s">${Object.keys(CP).filter((s) => cb[s]).map((s) => `${n(cb[s])} ${e(CP[s].split(/[:(]/)[0].trim())}`).join(', ')}. Permits for mines this company ${d.kind === 'controller' ? 'controls' : 'runs'} now (the permit may be in another company’s name), and permits in its own legal name in states where it has records.${d.coal.total > coal.length ? ` The first ${n(coal.length)} are listed.` : ''} ${CP_NOTE}</p>${table(coal, '', coalLi, 'cf-coal-' + d.kind[0])}</article>`;
     const esites = rowsOf(d.epa_sites), ecases = rowsOf(d.epa_cases);
     const siteLi = (x) => `<li data-t="${e([x.name, x.owner].join(' ').toLowerCase())}"><span><b>${e(x.name)}</b> <span class="muted-s">${cplace(x.fips)} · FRS ${e(x.frs)}</span><br><span class="muted-s">${roleText(x.roles)} on record: ${e(x.owner)}${x.active ? '' : ' · inactive'}${x.qtrs_nc ? ` · out of compliance ${n(x.qtrs_nc)} of 12 quarters` : ''}</span></span><span class="count ${x.level === 2 ? 'hot' : ''}">${x.level ? (x.level === 2 ? 'high-priority flag' : 'flag') : ''}${x.level && x.penalties_5y ? '<br>' : ''}${x.penalties_5y ? usd(x.penalties_5y) + ', 5 yrs' : ''}</span></li>`;
-    const NAMED = 'in this company’s own legal name, in states where it has records, and only where no other company here has that name';
-    if (esites.length) body += `<article><h2>EPA sites that name it as owner, operator or parent (${n(d.epa_sites.total)})</h2><p class="muted-s">Sites ${NAMED}. ${d.epa_sites.flagged ? `${n(d.epa_sites.flagged)} with silence flags. ` : ''}${OWN_NOTE}${d.epa_sites.rows_total > esites.length ? ` The first ${n(esites.length)} are listed.` : ''} Sites already listed above under another record can appear here too.</p>${table(esites, '', siteLi, 'cf-esite-' + d.kind[0])}</article>`;
+    const NAMED = d.kind === 'epa' ? 'under this exact legal name (“LLC” and “Inc” stay apart)' : 'in this company’s own legal name, in states where it has records, and only where no other company here has that name';
+    if (esites.length) body += `<article><h2>EPA sites that name it as owner, operator or parent (${n(d.epa_sites.total)})</h2><p class="muted-s">Sites ${NAMED}. ${d.epa_sites.flagged ? `${n(d.epa_sites.flagged)} with silence flags. ` : ''}${OWN_NOTE}${d.epa_sites.rows_total > esites.length ? ` The first ${n(esites.length)} are listed.` : ''}${d.kind === 'epa' ? '' : ' Sites already listed above under another record can appear here too.'}</p>${table(esites, '', siteLi, 'cf-esite-' + d.kind[0])}</article>`;
     if (ecases.length) body += `<article><h2>EPA enforcement cases that name it (${n(d.epa_cases.total)})</h2><p class="muted-s">Cases ${NAMED}. ${d.epa_cases.alone ? `It is the only party in ${n(d.epa_cases.alone)}${d.epa_cases.federal_alone ? `, with ${usd(d.epa_cases.federal_alone)} in federal penalties` : ''}. ` : ''}${CASE_NOTE}${d.epa_cases.total > ecases.length ? ` The latest ${n(ecases.length)} are listed.` : ''}</p>${table(ecases, '', caseRow, 'cf-ecase-' + d.kind[0])}</article>`;
     const land = rowsOf(d.land), lb = (d.land && d.land.by) || {};
     const landLi = (x) => lcRow(x).replace('</span></span><span class="count', ` · ${x.fips ? cplace(x.fips) : e(STATES[x.state] || x.state) + ' (not mapped by BLM)'} · matched by legal name and state</span></span><span class="count`);
     if (land.length) body += `<article><h2>Mining plans and coal leases on federal land (${n(d.land.total)})</h2><p class="muted-s">${Object.keys(LS).filter((s) => lb[s]).map((s) => `${n(lb[s])} ${LS[s]}`).join(', ')}. Cases in this company’s own legal name, in states where it has records.${d.land.total > land.length ? ` The first ${n(land.length)} are listed.` : ''} ${LC_NOTE}</p>${table(land, '', landLi, 'cf-land-' + d.kind[0])}</article>`;
-    body += corpHtml(d);
+    body += besideHtml(d) + corpHtml(d);
     return { head, lede, strip, body, cover, rows: { ['cf-fac-' + d.kind[0]]: [facs, facLi], ['cf-mine-' + d.kind[0]]: [mines, mineLi], ['cf-past-' + d.kind[0]]: [past, pastLi], ['cf-coal-' + d.kind[0]]: [coal, coalLi], ['cf-land-' + d.kind[0]]: [land, landLi], ['cf-esite-' + d.kind[0]]: [esites, siteLi], ['cf-ecase-' + d.kind[0]]: [ecases, caseRow] } };
   }
   const lei = (x) => x && x.lei ? `<a href="https://search.gleif.org/#/record/${e(x.lei)}" target="_blank" rel="noopener">${e(x.name || x.lei)}</a> <span class="muted-s">LEI ${e(x.lei)}${x.country ? ' · ' + e(x.country) : ''}</span>` : '';
@@ -671,7 +679,7 @@
   }
   async function drawGraph(el, parts) {
     const box = el.querySelector('#relgraph'); if (!box || !window.TPCGraph) return;
-    const H = { e, n, title, st: (f) => (byFips[f] ? byFips[f].state : undefined), state: (s) => STATES[s] || s, lbs, rowsOf, opsOf, cap: (s) => s.charAt(0).toUpperCase() + s.slice(1), county: (f) => (byFips[f] ? `<a class="btn" href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : ''),
+    const H = { e, n, title, role: roleText, st: (f) => (byFips[f] ? byFips[f].state : undefined), state: (s) => STATES[s] || s, lbs, rowsOf, opsOf, cap: (s) => s.charAt(0).toUpperCase() + s.slice(1), county: (f) => (byFips[f] ? `<a class="btn" href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : ''),
       src: srcRef, paths: !!(meta.families && meta.families.links) };
     try { window.TPCGraph.mount(box, { parts, fams: await famFiles(parts) }, graphData, H); } catch (err) { console.error(err); box.remove(); }   // the page works without it
   }
@@ -692,12 +700,22 @@
     </div>`;
     drawGraph(el, [d]);
   }
-  const famGet = async (k) => { try { return await natJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
+  // Companies EPA's record names at the same sites, and pages with the same legal name that nothing ties together.
+  const besideHtml = (d) => { const v = d.beside || []; if (!v.length) return '';
+    const li = (x) => `<li><span><b>${famLink(x.key, x.name)}</b> <span class="muted-s">${roleText(x.theirs)} where this one is ${roleText(x.mine)}</span><br><span class="muted-s">for example ${e(x.site)}, ${cplace(x.fips)} · FRS ${e(x.frs)}</span></span><span class="count">${n(x.sites)} site${x.sites === 1 ? '' : 's'}</span></li>`;
+    return `<article><h2>Named at the same EPA sites (${n(d.beside_total)})</h2><p class="muted-s">Companies EPA’s record gives as owner, operator or parent of a site where it also gives this one. EPA puts no dates on these, so one can have followed the other, and it doesn’t mean either owns the other.</p><ul class="mines-list">${v.slice(0, 15).map(li).join('')}</ul>${v.length > 15 ? `<details><summary>${n(v.length - 15)} more</summary><ul class="mines-list">${v.slice(15).map(li).join('')}</ul></details>` : ''}${d.beside_total > v.length ? `<p class="muted-s">The ${n(v.length)} with the most sites are listed.</p>` : ''}</article>`; };
+  const sameHtml = (d) => { const v = d.same_name || []; if (!v.length) return '';
+    return `<article><h2>Same name, not joined</h2><p class="muted-s">${d.kind === 'epa' ? 'These pages have the same legal name. The records on this page are the ones nothing ties to them: they are in other states, or more than one company here has the name.' : 'EPA has more records under this legal name, in states where this company has none here, or where more than one company has the name. Nothing in them shows whether it’s the same company.'}</p><ul class="mines-list">${v.map((x) => `<li><span>${famLink(x.key, x.name)} <span class="muted-s">${e(x.kind)}</span></span>${x.states ? `<span class="count">${n(x.sites)} site${x.sites === 1 ? '' : 's'}, ${n(x.cases)} case${x.cases === 1 ? '' : 's'} in ${n(x.states.length)} state${x.states.length === 1 ? '' : 's'}</span>` : ''}</li>`).join('')}</ul></article>`; };
+  // Pages for names only EPA's records have come in bundles (collector/epa_companies.py computes the same number).
+  const bundleOf = (k) => { let h = 0; for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) % 65521; return h % 1024; };
+  const bundles = new Map();
+  const ecoGet = async (k) => { const b = bundleOf(k); if (!bundles.has(b)) { if (bundles.size > 20) bundles.clear(); bundles.set(b, await natJSON('nat/eco/' + b + '.json')); } return bundles.get(b)[k] || null; };
+  const famGet = async (k) => { if (k.startsWith('e-')) { try { return await ecoGet(k); } catch (err) { return null; } } try { return await natJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
   const maybeHtml = (d) => d.maybe && d.maybe.length ? `<article><h2>Possibly the same company, not joined (${n(d.maybe.length)})</h2><p class="muted-s">Same or nearly the same name, but nothing in the records confirms it, so these stay separate until checked. Never treat these as the same company.</p><ul class="mines-list">${d.maybe.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">${m.why.map(e).join(' · ')}</span></span></li>`).join('')}</ul></article>` : '';
   NAT.renderCompany = async (key, el) => {
     await initReady;
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading company…</p></div>';
-    let d = /^[copf]-[a-z0-9-]+$/i.test(key) && (await NAT.load()) ? await famGet(key) : null;
+    let d = /^[copfe]-[a-z0-9-]+$/i.test(key) && (await NAT.load()) ? await famGet(key) : null;
     if (!d) { el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><h1 class="serif">Company not found</h1><p>No company page under that name. Try the search box.</p><p><a href="#">Home</a></p></div>'; return; }
     if (d.kind === 'family') { renderFamily(key, el, d); return; }
     if (d.company && d.company.lead !== key) { location.replace('#company/' + d.company.lead); return; }
@@ -718,10 +736,10 @@
       ${ps.map((p, i) => one ? p.body : `<section id="${e('cp-' + parts[i].kind[0] + '-' + parts[i].id)}" class="cpart"><p class="eyebrow" style="margin-top:28px">${p.head}</p><h2 class="serif">${e(parts[i].name)}</h2><p>${p.lede}</p>
         <div class="statstrip">${p.strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>${p.body}</section>`).join('')}
       ${moneyHtml(parts.map((x) => x.money))}
-      ${parts.map(maybeHtml).join('')}
+      ${parts.map(maybeHtml).join('')}${parts.map(sameHtml).join('')}
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         ${ps.map((p) => `<li>✓ ${p.cover}</li>`).join('')}
-        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li>${regStates().length ? `<li>${parts.some((x) => x.registry) ? `✓ State business registers (${e(andList(regStates()))} only): where the company was formed` : `✗ State business registers: no clear match in the ones we check (${e(andList(regStates()))})`}</li>` : ''}<li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>${one ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>
+        <li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : d.kind === 'epa' && d.same_name ? '✗ Global company register (GLEIF) and SEC filings: not matched, because another page here has the same legal name' : d.kind === 'epa' ? '✗ No clear match in the global company register (GLEIF) or SEC filings (most private companies have neither, and a name that more than one company has there is never matched)' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li>${d.kind === 'epa' ? '<li>✗ Not checked yet for names that come only from EPA’s records: state business registers, federal contracts and grants, the company’s PAC and lobbying</li>' : ''}${d.kind !== 'epa' && regStates().length ? `<li>${parts.some((x) => x.registry) ? `✓ State business registers (${e(andList(regStates()))} only): where the company was formed` : `✗ State business registers: no clear match in the ones we check (${e(andList(regStates()))})`}</li>` : ''}${d.kind === 'epa' ? '' : `<li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>`}${one && d.kind !== 'epa' ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>
         <p class="muted-s">A blank means “not collected”, never “clean”. “Linked to” never means “did this.”</p></article>
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine([...new Set(parts.flatMap((x) => Object.keys(x.sources || {})))])}
@@ -738,20 +756,27 @@
   const srcRef = (k) => { const s = meta.sources[k]; return s ? `<a href="${e(s.url)}" target="_blank" rel="noopener">${e(s.title)}</a>, pulled ${e((s.pulled || '').slice(0, 10))}` : ''; };
   let linkIx = null;
   async function pages() { if (!searchRows) { try { searchRows = (await natJSON('nat/search.json')).rows; } catch (err) { searchRows = []; } } return searchRows; }
+  // [id, name, sites, cases, states] for every name-only page; loaded with the first search
+  let nameRows = null;
+  async function names() { if (!nameRows) { try { nameRows = meta.families && meta.families.epa_names ? (await natJSON('nat/names.json')).rows : []; } catch (err) { nameRows = []; } } return nameRows; }
+  const nameWhat = (r) => { const k = r[4].split(' ').length; return `${[r[2] ? `${n(r[2])} EPA site${r[2] === 1 ? '' : 's'}` : '', r[3] ? `${n(r[3])} EPA case${r[3] === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ')} · ${k === 1 ? e(STATES[r[4]] || r[4]) : n(k) + ' states'}`; };
+  const nameHits = (rows, v, k) => { const q = (s) => s.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim(), w = q(v);
+    return rows.map((r) => [q(r[1]), r]).filter(([s]) => s.includes(w)).sort((x, y) => (y[0].startsWith(w) - x[0].startsWith(w)) || (y[1][2] + y[1][3]) - (x[1][2] + x[1][3])).slice(0, k).map(([, r]) => r); };
   NAT.renderPath = async (a, b, el) => {
     await initReady;
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading the links between companies…</p></div>';
-    const ok = (k) => (/^[copf]-[a-z0-9-]+$/i.test(k || '') ? k : null);
+    const ok = (k) => (/^[copfe]-[a-z0-9-]+$/i.test(k || '') ? k : null);
     try { if (!(await NAT.load())) throw new Error('no data'); linkIx = linkIx || window.TPCPath.index(await natJSON('nat/links.json')); } catch (err) {
       el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><h1 class="serif">Not available right now</h1><p>The list of links between companies didn’t load. Try again in a few minutes.</p><p><a href="#">Home</a></p></div>'; return; }
-    const what = { controller: 'MSHA controller', operator: 'mine operator', parent: 'parent company (TRI)', family: 'corporate family' }, by = new Map(), rows = await pages();
+    const what = { controller: 'MSHA controller', operator: 'mine operator', parent: 'parent company (TRI)', family: 'corporate family' }, by = new Map(), [rows, extra] = await Promise.all([pages(), names()]);
     for (const r of rows) if (r[4]) { by.set(r[4], { key: r[5] || r[4], name: r[2] }); }
+    for (const r of extra) by.set('e-' + r[0], { key: 'e-' + r[0], name: r[1] });
     const lead = (k) => (ok(k) && by.has(k) ? by.get(k).key : null);
-    window.TPCPath.render(el, linkIx, lead(a), lead(b), { e, n, src: srcRef, label: (k) => by.get(k),
+    window.TPCPath.render(el, linkIx, lead(a), lead(b), { e, n, role: roleText, src: srcRef, label: (k) => by.get(k),
       companies: async (q) => { const v = q.toLowerCase(), seen = new Set();
         return rows.filter((r) => r[4] && (r[2] || '').toLowerCase().includes(v)).sort((x, y) => (y[2].toLowerCase().startsWith(v) - x[2].toLowerCase().startsWith(v)) || y[3].length - x[3].length)
           .filter((r) => { const k = r[5] || r[4]; return seen.has(k) ? false : seen.add(k); }).slice(0, 12)
-          .map((r) => ({ key: r[5] || r[4], name: r[2], what: `${what[r[0]] || ''} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}` })); } });
+          .map((r) => ({ key: r[5] || r[4], name: r[2], what: `${what[r[0]] || ''} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}` })).concat(nameHits(extra, q, 8).map((r) => ({ key: 'e-' + r[0], name: r[1], what: `name in EPA records · ${nameWhat(r).replace(/<[^>]*>/g, '')}` }))); } });
   };
 
   // ------------------------------------------------------------ search ----
@@ -763,14 +788,16 @@
     const cties = idx.filter((c) => { const nm = c.name.toLowerCase().replace(/\b(county|parish|borough|census area|municipality)\b/g, '').trim();
       const w = st ? words.replace(/\s[a-z]{2}$/, '').trim() : words; return w && nm.startsWith(w) && (!st || c.state.toLowerCase() === st); }).slice(0, 12);
     if (!searchRows) { try { const s = await natJSON('nat/search.json'); searchRows = s.rows; } catch (err) { searchRows = []; } }
+    const eco = v.length < 3 ? [] : nameHits(await names(), v, 25);
     const seen = new Set();
     const cos = v.length < 3 ? [] : searchRows.filter((r) => (r[2] || '').toLowerCase().includes(v)).sort((a, b) => b[3].length - a[3].length)
       .filter((r) => !r[4] || !r[5] || (seen.has(r[5]) ? false : seen.add(r[5]))).slice(0, 15);
-    if (!cties.length && !cos.length) return '';
+    if (!cties.length && !cos.length && !eco.length) return '';
     const label = { controller: 'MSHA controller', operator: 'Mine operator', parent: 'Parent company (TRI)', family: 'Corporate family (GLEIF / SEC)' };
     return `${cties.length ? `<details open><summary>Counties (${cties.length})</summary><ul class="mines-list">${cties.map((c) =>
       `<li><a class="rowlink" href="#county/${e(c.fips)}"><span>${e(place(c))}</span><span class="count">${n(c.epa)} EPA sites</span></a></li>`).join('')}</ul></details>` : ''}
       ${cos.length ? `<details open><summary>Companies, every county (${cos.length})</summary><ul class="mines-list">${cos.map((r) =>
-        `<li><span><b>${r[4] ? `<a href="#company/${e(r[5] || r[4])}">${e(r[2])}</a>` : e(r[2])}</b> <span class="muted-s">${e(r[5] ? 'Company in ' + (r[6] || 2) + ' federal records' : label[r[0]])} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}</span><br>${r[3].slice(0, 8).map((f) => byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '').join(' · ')}${r[3].length > 8 ? ' …' : ''}</span></li>`).join('')}</ul></details>` : ''}`;
+        `<li><span><b>${r[4] ? `<a href="#company/${e(r[5] || r[4])}">${e(r[2])}</a>` : e(r[2])}</b> <span class="muted-s">${e(r[5] ? 'Company in ' + (r[6] || 2) + ' federal records' : label[r[0]])} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}</span><br>${r[3].slice(0, 8).map((f) => byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '').join(' · ')}${r[3].length > 8 ? ' …' : ''}</span></li>`).join('')}</ul></details>` : ''}
+      ${eco.length ? `<details open><summary>Company names in EPA’s records (${n(eco.length)}${eco.length === 25 ? '+' : ''})</summary><ul class="mines-list">${eco.map((r) => `<li><span><b><a href="#company/e-${e(r[0])}">${e(r[1])}</a></b></span><span class="count">${nameWhat(r)}</span></li>`).join('')}</ul></details>` : ''}`;
   };
 })();
