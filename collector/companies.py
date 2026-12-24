@@ -5,6 +5,9 @@ Uses the engine's name rules as they are (engine/normalize.py, algorithm tpc-mat
                        them (the operator runs a mine the controller controls), or both are tied to the same state
                        (mines or facilities there). Only when it is the ONLY strong candidate of that kind on both
                        sides, and a company never holds two IDs of one scheme (two MSHA controller IDs = two companies).
+  tie-breaker          (Lu, Dec 23 2026) several strong candidates, but an MSHA record ties exactly one controller to one
+                       operator, both ways, and both go by that legal name now: those two are joined. The other IDs with
+                       the name stay "possibly the same". It never adds a second ID of one scheme or undoes a join.
   possibly the same    same legal name with nothing corroborating, or the same name without the legal form and no
                        clashing legal form. Shown on both pages as "possibly the same, not joined". Never merged.
   everything else      kept apart. A similar-looking name is never evidence; nor is a shared address or person.
@@ -16,7 +19,8 @@ from collections import defaultdict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from engine import normalize as EN  # noqa: E402
 
-ALGO = 'tpc-match-1.0 (engine/normalize.py legal names; collector/companies.py)'
+ALGO = 'tpc-match-1.0 (engine/normalize.py legal names; collector/companies.py), plus the MSHA tie-breaker'
+TIED = 'an MSHA record ties them (this operator runs mines this controller controls)'
 KIND = {'c': 'MSHA mine controller', 'o': 'MSHA mine operator', 'p': 'parent company reported to EPA (TRI)', 'e': 'company name in EPA records'}
 ORDER = {'c': 0, 'p': 1, 'o': 2}          # which page leads a joined company
 
@@ -49,7 +53,7 @@ def join(nodes):
                     continue                             # same scheme, different ID: two companies
                 why = [f'same legal name ({x!r})']
                 if b in nodes[k]['links'] or k in nodes[b]['links']:
-                    why.append('an MSHA record ties them (this operator runs mines this controller controls)')
+                    why.append(TIED)
                 common = sorted(nodes[k]['states'] & nodes[b]['states'])
                 if common:
                     why.append('both tied to ' + ', '.join(common[:6]) + (' …' if len(common) > 6 else ''))
@@ -80,6 +84,21 @@ def join(nodes):
                 edges.append((a, b, why))
             elif len(back) != 1:
                 maybe[a][b] = why + ['more than one company matches, so none is joined']
+    # tie-breaker: MSHA itself ties one controller to one operator of the same name, though other IDs share the name
+    done = {k for e in edges for k in e[:2]}
+    kinds_in = defaultdict(set)                          # who each page is already joined to, by kind (one step is enough: the
+    for a, b, _ in edges:                                # group check below still refuses two IDs of one kind)
+        kinds_in[a].add(b[0])
+        kinds_in[b].add(a[0])
+    tied = lambda k, kind: [b for b, w in strong[k].get(kind, {}).items() if TIED in w] if k in strong else []
+    now = lambda k: EN.legal_key(nodes[k].get('name') or '')
+    ties = []
+    for a in list(strong):
+        if a[0] != 'c':
+            continue
+        t = tied(a, 'o')
+        if len(t) == 1 and tied(t[0], 'c') == [a] and now(a) and now(a) == now(t[0]) and 'o' not in kinds_in[a] and 'c' not in kinds_in[t[0]]:
+            ties.append((a, t[0], strong[a]['o'][t[0]] + ['other MSHA IDs have this name too; this is the only one MSHA’s records tie to it']))
     parent = {}
 
     def find(x):
@@ -93,6 +112,19 @@ def join(nodes):
             parent[rb] = ra
         whys[a][b] = why
         whys[b][a] = why
+    held = defaultdict(set)
+    for k in done:
+        held[find(k)].add(k)
+    for a, b, why in ties:
+        ra, rb = find(a), find(b)
+        ga, gb = held.get(ra) or {a}, held.get(rb) or {b}
+        if ra == rb or {k[0] for k in ga} & {k[0] for k in gb}:
+            continue                                     # would put two IDs of one kind in one company
+        parent[rb] = ra
+        held[ra] = ga | gb
+        whys[a][b] = why
+        whys[b][a] = why
+        edges.append((a, b, why))
     members = defaultdict(list)
     for k in {k for e in edges for k in e[:2]}:
         members[find(k)].append(k)

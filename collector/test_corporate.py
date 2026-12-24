@@ -110,6 +110,12 @@ class Corporate(unittest.TestCase):
         for k in 'def':                                               # one report for two filers; a filer on its own list
             self.assertNotIn('sec_parent_lists', out.get(k, {}))
 
+    def test_name_now_beats_an_old_name(self):
+        e = {'lei': 'L', 'name': 'New Rock Inc', 'states': {'IA'}}
+        ix = {x: [e] for x in ('a rock inc', 'new rock inc', 'z rock inc')}
+        self.assertEqual(K.unique_match({'z rock inc', 'new rock inc', 'a rock inc'}, ix, {'IA'})[1], 'new rock inc')
+        self.assertEqual(K.unique_match({'z rock inc', 'a rock inc'}, ix, {'IA'})[1], 'a rock inc')
+
 
 if __name__ == '__main__':
     unittest.main()

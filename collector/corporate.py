@@ -213,10 +213,12 @@ def unique_match(keys, index, page_states, extra_ok=lambda e: False, alone=False
     if alone and len({e.get('lei') or e.get('cik') for k in keys for e in index.get(k, [])}) != 1:
         return None
     hits = {}
-    for k in keys:
+    for k in sorted(keys):                               # same answer every run; the company's name now beats an old one
         for e in index.get(k, []):
             if (e['states'] & page_states) or extra_ok(e):
-                hits[e.get('lei') or e.get('cik')] = (e, k)
+                i = e.get('lei') or e.get('cik')
+                if i not in hits or k in lk([e.get('name')]):
+                    hits[i] = (e, k)
     return next(iter(hits.values())) if len(hits) == 1 else None
 
 

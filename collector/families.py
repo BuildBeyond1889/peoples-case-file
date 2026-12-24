@@ -291,10 +291,10 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     # Phase C step 2: which pages are one company (companies.py, the engine's legal-name rules)
     nodes = {}
     for cid, rows in ctl.items():
-        nodes['c-' + cid] = {'names': variants['c-' + cid], 'states': {r['state'] for r in rows},
+        nodes['c-' + cid] = {'name': names['c-' + cid], 'names': variants['c-' + cid], 'states': {r['state'] for r in rows},
                              'links': {'o-' + r['operator_id'] for r in rows if real_id(r['operator_id']) and not r['operator_person']}}
     for oid, rows in op.items():
-        nodes['o-' + oid] = {'names': variants['o-' + oid], 'states': {r['state'] for r in rows},
+        nodes['o-' + oid] = {'name': names['o-' + oid], 'names': variants['o-' + oid], 'states': {r['state'] for r in rows},
                              'links': {'c-' + r['controller_id'] for r in rows if real_id(r['controller_id'])}}
     for pid, items in par.items():
         nodes['p-' + pid] = {'names': variants['p-' + pid], 'states': {st for _, st, _ in items}, 'links': set()}
