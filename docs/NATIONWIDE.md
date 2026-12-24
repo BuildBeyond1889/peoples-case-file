@@ -176,6 +176,14 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **Names:** `epa_owners.company_name`; 148,049 inspections have no name shown (may be a person). Ten state programs write their own file number before the name (`68912 - ACME INC`); it is removed. No street address, ZIP code or accident description is kept, and injured people are only counted. Raw files are not republished: SHA-256 only.
 - **County:** the county the ZIP area's Census centre lies in; 96% right on 538,000 EPA sites with a known county. 12,044 have none (company pages only).
 - **Company pages** (11,114 with inspections): same legal name in a state where the page has records, one company only. A store number (`INC #3102`) is ignored. Two samples of 25 all had the same legal name.
-- **Not done:** pages for employers only OSHA names; well-known names written without a legal form.
+- **Not done:** well-known names written without a legal form.
 
 **Last good copies:** the first OSHA build lost EPA's owner file to a short outage and published without it (15,000 name pages gone for a few hours). EPA owners and OSHA now fall back to their last good copy, up to 45 days old and shown with its own date.
+
+## Employers from OSHA's records (2026-12-24)
+
+- `collector/osha_companies.py`, run inside families.py: 242,065 employer names (425,769 inspections) that no other page covers get a page, `w-<name>`, in `nat/wp/<bundle>.json`. One exact legal name per page, up to 100 inspections listed, totals for all. 16,462 are in more than one state; the page says the same name can be two companies.
+- Same rule as before for who goes where: an inspection joins a mine, TRI-parent or EPA-name page only if the legal name fits in a state where that page has records and fits one company only. The rest get the `w-` page, and the pages point to each other as "same name, not joined" (4,811 names).
+- **No page:** government bodies (about 38,000 inspections) and about 11,000 inspections whose name isn't clearly one company.
+- **Search:** `nat/ws/`, filed by the first three letters of each word. The browser reads the index, then the smallest list that can answer. Every word typed must start a word of the name.
+- County inspection lists link each employer to its page. `w-` pages are not in the relationship graph or path finder, and not yet checked against GLEIF, SEC, state registers or federal money.

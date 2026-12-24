@@ -15,7 +15,7 @@ TRI parent with the same name are not merged here; that is the engine's job, wit
 People: MSHA controllers/operators who are individuals get no page and are never searchable (same rule as search.json).
 """
 import gzip, json, os, re, shutil, sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import national as N  # noqa: E402
@@ -27,6 +27,7 @@ import money  # noqa: E402
 import lda as LDA  # noqa: E402
 import links  # noqa: E402
 import epa_companies as EC  # noqa: E402
+import osha_companies as OC  # noqa: E402
 
 
 def real_id(v):
@@ -214,21 +215,27 @@ OSHA_MAX, OSHA_MAX_E = 200, 40
 STORE_NO = re.compile(r'[\s,]*#\s*\d+$')         # 'MENARDS INC #3102': the number is a store's, not part of the company's name
 
 
-def osha_link(rows, who, eco, words):
+def osha_link(rows, who, eco, words, rest=None):
     """{page key: [inspection, ...]}: the employer has the page's legal name (legal form kept) in a state where the page has records, and no
-    other company here does (tpc-match-1.0). who: epa_link's; a name none of those pages has goes to the page of the EPA name, by the same rule."""
+    other company here does (tpc-match-1.0). who: epa_link's; a name none of those pages has goes to the page of the EPA name, by the same rule.
+    rest, if given, collects what is left: 'rows': [(legal key, name, inspection)], and 'at': {(name, state): legal key or page keys}."""
     out, memo = defaultdict(list), {}
     for r in rows:
         k = r['name'], r['state']
         if k not in memo:
             nm = STORE_NO.sub('', r['name'])
-            hit = who(nm, (r['state'],))
+            hit, x = who(nm, (r['state'],)), None
             if not hit and (x := EC.legal(nm, (r['state'],), words)):
                 e = EC.key_of(x)
                 hit = {e} if e in eco and r['state'] in eco[e]['states'] else ()
-            memo[k] = sorted(hit)
-        for p in memo[k]:
+            memo[k] = sorted(hit), x, nm
+        hit, x, nm = memo[k]
+        for p in hit:
             out[p].append(r)
+        if rest is not None and x and not hit:
+            rest['rows'].append((x, nm, r))
+    if rest is not None:
+        rest['at'] = {k: hit or x for k, (hit, x, _) in memo.items()}
     for v in out.values():            # what was cited first, then the clean ones, each newest first
         v.sort(key=lambda r: (r['date'], r['insp']), reverse=True)
         v.sort(key=lambda r: not (r['viol'] or r['deaths']))
@@ -355,6 +362,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     for k, n in shown.items():
         for x in registry.keys_of(n['names']):
             by_legal[x].add(groups[k]['lead'] if k in groups else k)
+    wtwins = defaultdict(list)
     twins = defaultdict(list)                   # an existing page -> the leftover page of the same legal name
     for k, p in eco.items():
         p['same'] = sorted(by_legal.get(p['legal'], ()))
@@ -394,13 +402,21 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     stats['land_pages'] = len(land)
     stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
     stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
-    osha, p_osha = {}, os.path.join(cache, 'osha_rows.json.gz')
+    osha, only, left, p_osha = {}, {}, {'rows': [], 'at': {}}, os.path.join(cache, 'osha_rows.json.gz')
     if cols.get('osha') and os.path.exists(p_osha):
         with gzip.open(p_osha, 'rt', encoding='utf-8') as fh:
             o = json.load(fh)
-        osha = osha_link((dict(zip(o['cols'], x)) for x in o['rows']), rest['who'], eco, EC.county_words(idx.values()))
+        osha = osha_link((dict(zip(o['cols'], x)) for x in o['rows']), rest['who'], eco, EC.county_words(idx.values()), left)
+        only = OC.gather(left.pop('rows'))          # employers no page here covers
         stats['osha_inspections'] = len({r['insp'] for v in osha.values() for r in v})
+        ocols = o['cols']
         del o
+        for k, p in only.items():
+            names[k] = p['name']
+            e = EC.key_of(p['legal'])
+            p['same'] = sorted(by_legal.get(p['legal'], ())) + [e] * (e in eco)
+            for t in p['same']:
+                wtwins[t].append(k)
     stats['osha_pages'] = len(osha)
     src_o = {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}
     # companies EPA's record names at the same site
@@ -428,9 +444,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             v = beside[key]
             obj['beside'] = [dict(ref(b), sites=e['k'], mine=e['m']['a'], theirs=e['m']['b'], frs=e['m']['frs'], site=e['m']['name'], fips=e['m']['fips']) for b, e in v[:EC.WITH_MAX]]
             obj['beside_total'] = len(v)
-        same = eco[key]['same'] if key in eco else twins.get(key, [])
+        same = only[key]['same'] if key in only else (eco[key]['same'] if key in eco else twins.get(key, [])) + wtwins.get(key, [])
         if same:
-            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {})) for k in same]
+            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['rows']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
 
     def write(key, obj):
         """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
@@ -601,6 +617,29 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     with open(os.path.join(nat, 'names.json'), 'w', encoding='utf-8') as fh:      # the search list for these pages
         json.dump({'cols': ['id', 'name', 'sites', 'cases', 'states'], 'rows': [[k[2:], d['name'], d['totals']['sites'], d['totals']['cases'], ' '.join(d['totals']['states'])]
                                                                              for k, d in sorted(done.items())]}, fh, separators=(',', ':'), ensure_ascii=False)
+    wdone = {}
+    for k, p in only.items():
+        obj = {'kind': 'osha', 'id': k[2:], 'name': p['name'], 'also': p['names'], 'as_of': meta['built'], 'sources': dict.fromkeys(src_o, 1)}
+        near(k, obj)
+        obj['osha'] = sorted(p['rows'], key=lambda r: (r['date'], r['insp']), reverse=True)
+        obj['osha'].sort(key=lambda r: not (r['viol'] or r['deaths']))
+        if sup:
+            box = [obj]
+            for fname in ('county.json', 'family.json'):
+                for sid, c in privacy.apply_suppressions(box, fname, sup).items():
+                    stats['sup:' + sid] += c
+            if not box or not obj['osha']:
+                continue
+        obj['totals'] = {'states': sorted({r['state'] for r in obj['osha']}), 'by_state': Counter(r['state'] for r in obj['osha']).most_common()}
+        obj['osha'] = osha_block(obj['osha'], OC.ROWS_MAX)
+        del obj['osha']['cols']                        # the same for every page: kept once per bundle
+        wdone[k] = obj
+    OC.save(nat, wdone, ocols if only else [])
+    if only:
+        w_of, lead1 = {p['legal']: k for k, p in only.items()}, lambda v: w_of.get(v) if isinstance(v, str) else lead_of(v[0]) if v else None
+        stats['osha_named_links'] = OC.mark(nat, cols['osha'], lambda nm, st: lead1(left['at'].get((nm, st))), keys | set(wdone))
+    stats['w'], stats['w_multi'] = len(wdone), sum(1 for d in wdone.values() if len(d['totals']['states']) > 1)
+    stats['w_rows'] = sum(d['osha']['total'] for d in wdone.values())
     words = EC.county_words(idx.values())
     memo = {}
 
@@ -655,6 +694,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'], 'with_osha': stats['osha_pages'], 'osha_inspections_on_pages': stats['osha_inspections'],
+                        'osha_names': stats['w'], 'osha_names_multi_state': stats['w_multi'], 'osha_name_inspections': stats['w_rows'], 'osha_county_names_linked': stats['osha_named_links'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],
                         'parents': stats['p'], 'epa_names': stats['e'], 'epa_names_multi_state': sum(1 for d in done.values() if len(d['totals']['states']) > 1),
                         'epa_names_with_lei_or_sec': sum(1 for k in done if k in corp), 'beside': sum(1 for a, b in pairs if a < b), 'county_names_linked': stats['named_links'], 'built': meta['built'],

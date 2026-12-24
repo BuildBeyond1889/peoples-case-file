@@ -14,6 +14,7 @@ import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import epa_companies  # noqa: E402
+import osha_companies  # noqa: E402
 import blm_cases
 import epa_owners
 import national  # noqa: E402
@@ -184,9 +185,39 @@ def check(nat, prev_meta=None, today=None):
                 probs.append('names.json does not match the pages in eco/')
         if listed != {k for k in listed if k.startswith('e-')} or len(listed) != (meta.get('families') or {}).get('epa_names'):
             probs.append('eco/: the number of pages does not match meta.json')
+    wp, listed, found = os.path.join(nat, 'wp'), set(), set()
+    if os.path.isdir(wp):             # pages for employers only OSHA's records have (collector/osha_companies.py)
+        for fn in sorted(os.listdir(wp)):
+            with open(os.path.join(wp, fn), encoding='utf-8') as fh:
+                w = json.load(fh)
+            for key, d in w['pages'].items():
+                listed.add(key)
+                if epa_companies.bundle(key) != int(fn[:-5]) or not key.startswith('w-'):
+                    probs.append(f'wp/{fn}: a page in the wrong bundle')
+                if any(names.get(x, 0) != x or not epa_companies.legal(x, ()) for x in [d['name'], *d['also']]):
+                    hits['epa_names'].append('wp/' + fn)
+                if any(len(r) != len(w['cols']) for r in d['osha']['rows']):
+                    hits['columns'].append('wp/' + fn)
+                for v in strings(d):
+                    if EMAIL.search(v) or PHONE.search(v):
+                        hits['email' if EMAIL.search(v) else 'phone'].append('wp/' + fn)
+                        break
+        with open(os.path.join(nat, 'ws', 'index.json'), encoding='utf-8') as fh:
+            count = json.load(fh)
+        for fn in sorted(os.listdir(os.path.join(nat, 'ws'))):
+            if fn != 'index.json':
+                with open(os.path.join(nat, 'ws', fn), encoding='utf-8') as fh:
+                    for s, rows in json.load(fh).items():
+                        found |= {'w-' + r[0] for r in rows}
+                        if epa_companies.bundle(s) != int(fn[:-5]) or count.pop(s, 0) != len(rows):
+                            probs.append(f'ws/{fn}: a search list that does not match the index')
+        if found != listed or count:
+            probs.append('ws/: the search lists do not match the pages in wp/')
+    if len(listed) != (meta.get('families') or {}).get('osha_names', 0):
+        probs.append('wp/: the number of pages does not match meta.json')
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/')) else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wp/')) else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:
