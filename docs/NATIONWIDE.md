@@ -218,3 +218,13 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **Names:** the NRC's separate list of actions against individuals is not read. Descriptions, which can mention people, are never copied. 367 actions have a licensee name that isn't plainly a company (many are hospitals and universities) and are left out. `national.UTILITIES` lists utilities checked by hand whose names have no company word.
 - **Checked:** row counts and fines recounted with a separate table reader; every reactor's ownership shares add up to 100%.
 - **By hand:** `nuclear.POWER`, `SHUT` and `FUELS` tie docket numbers to plants and counties. A plant not in them is counted as unknown in the log and not shown: add it there.
+
+## Matching the pages that are only a name (2026-12-24)
+
+- **Which pages:** `e-` (names in EPA records) and `w-` (names in Labor Department, Medicare and nuclear records), about 406,000. They now go through the same matching as mine and toxic-release companies: GLEIF, SEC, the CO, CT and OR registers, USAspending, FEC and LDA. Nothing in tpc-match-1.0 was loosened.
+- **Register, SEC and parents** (`corporate.link`, `registry.link`): only pages whose name no other page here has, and only when the name is the only one of its kind in the whole source (`alone`; for state registers, one registration in that state), in a state the page covers.
+- **Awards, PACs, lobbying** (`money.match`, `names=`): same legal name and a shared state. They come second: a record that fits a company page, even one dropped because it fits two, is never offered to them. The approved lobbying step for reports without "Inc" (`match_short`) isn't used for them.
+- **What the page says:** a page over several states says a match is for the company of that name in the state shown.
+- **Graph and paths:** `w-` pages with a register entry, SEC filing, award, PAC or lobbying record are in `links.json`; ones with no link never get an edge.
+- **Fixed on the way:** looking up a page left an empty `corporate` entry behind, so 2,111 pages (1,679 `e-`, 432 mine or parent) claimed a GLEIF or SEC match with nothing to show. `epa_names_with_lei_or_sec` and `pages_with_lei_or_sec` were too high by those.
+- **Counts:** `meta.families.name_pages`.

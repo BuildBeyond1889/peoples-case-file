@@ -644,6 +644,9 @@
   // State business registers (collector/registry.py): where the company was formed. Names only the registers this build really read.
   const regStates = () => Object.keys((meta && meta.sources) || {}).filter((k) => /^reg_[a-z]{2}$/.test(k)).map((k) => STATES[k.slice(4).toUpperCase()]).filter(Boolean).sort();
   const andList = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  // A page that is only a name can cover two companies of that name in different states; a matched record is about one of them.
+  const nameOnly = (list) => list.some((p) => (p.kind === 'epa' || p.kind === 'employer') && ((p.totals || {}).states || []).length > 1);
+  const WIDE = '<p class="note"><b>This page covers one name in several states.</b> A match below to a register, SEC filing, award, PAC or lobbying report is for the company of this name in the state the match gives. It may not be the company behind every record on this page.</p>';
   function regHtml(list) {
     const R = [...new Map(list.flatMap((p) => p.registry || []).map((r) => [r.state + r.number, r])).values()]; if (!R.length) return '';
     const home = R[0].home, homeName = placeName(home);
@@ -653,7 +656,7 @@
       <p class="muted-s">So far we check only these state registers: ${e(andList(regStates()))}, and only current registrations. No record from another state means we haven’t looked there. Company names can repeat: if this isn’t the same company, <a href="#corrections">tell us</a>.</p></article>`;
   }
   function corpHtml(d) {
-    const c = d.corporate; if (!c) return '';
+    const c = d.corporate; if (!c || !Object.keys(c).length) return '';
     const li = [];
     if (c.lei) {
       const L = c.lei;
@@ -796,7 +799,7 @@
     const parts = [d];
     if (d.company) for (const m of d.company.members.slice(1)) { const x = await famGet(m.key); if (x) parts.push(x); }
     const ps = parts.map(companyPart), rows = Object.assign({}, ...ps.map((p) => p.rows));
-    const one = parts.length === 1, P = ps[0];
+    const one = parts.length === 1, P = ps[0], bare = d.kind === 'epa' || d.kind === 'employer', checked = !bare || !!(meta.families || {}).name_pages;   // older data hadn't matched these names
     const nm = (k) => (d.company.members.find((x) => x.key === k) || {}).name || '';
     const joined = one ? '' : `<article><h2>One company, ${n(parts.length)} federal records</h2><p>These records are joined as one company under our open matching rule: the same legal name (legal form kept, so “LLC” and “Inc” stay apart) plus a fact that ties them. Each record keeps its own official ID, and its own section below.</p><ul class="mines-list">${d.company.members.map((m) => `<li><span><b>${e(m.name)}</b> <span class="muted-s">${e(m.kind)}</span></span></li>`).join('')}</ul>
       <p class="muted-s"><b>Why:</b> ${d.company.why.map((w) => `${e(nm(w.a))} + ${e(nm(w.b))}: ${w.why.map(e).join(', ')}`).join('; ')}.</p><p class="muted-s">Wrong join? <a href="#corrections">Tell us</a>. Joins are re-made from the records every week.</p></article>`;
@@ -804,16 +807,16 @@
       <div class="fp-crumb"><a href="#">Home</a> / <span>Company</span></div>
       <header><p class="eyebrow">${one ? P.head : 'COMPANY · ' + n(parts.length) + ' FEDERAL RECORDS JOINED'}</p><h1 class="serif">${e(d.name)}</h1><p class="lede2">${one ? P.lede : `Federal records for ${e(d.name)} in ${((z) => `${n(z)} state${z === 1 ? '' : 's'}`)(new Set(parts.flatMap((x) => x.totals.states || [])).size)}: ${parts.map((x) => x.kind === 'parent' ? `${n(x.totals.facilities)} facilities that report it as their parent company to EPA` : `${n(x.totals.mines)} mines MSHA lists it as ${x.kind === 'controller' ? 'controlling' : 'operating'}`).join(', ')}.${parts.some((x) => x.kind === 'controller') && parts.some((x) => x.kind === 'operator') ? ' Mines it both controls and operates appear in both lists, so don’t add them up.' : ''}`}</p></header>
       ${one ? `<div class="statstrip">${P.strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>` : ''}
-      ${d.kind === 'employer' ? '' : GRAPH}
+      ${d.kind === 'employer' && !d.corporate && !((d.money || {}).usas || {}).sam_children_total ? '' : GRAPH}
       ${joined}
-      ${regHtml(parts)}
+      ${nameOnly(parts) && parts.some((x) => x.registry || x.money || Object.keys(x.corporate || {}).length) ? WIDE : ''}${regHtml(parts)}
       ${ps.map((p, i) => one ? p.body : `<section id="${e('cp-' + parts[i].kind[0] + '-' + parts[i].id)}" class="cpart"><p class="eyebrow" style="margin-top:28px">${p.head}</p><h2 class="serif">${e(parts[i].name)}</h2><p>${p.lede}</p>
         <div class="statstrip">${p.strip.map(([v, l]) => `<div><span class="v">${v}</span><span class="k">${l}</span></div>`).join('')}</div>${p.body}</section>`).join('')}
       ${moneyHtml(parts.map((x) => x.money))}
       ${parts.map(maybeHtml).join('')}${parts.map(sameHtml).join('')}
       <article><h2>What this page has, and what it doesn't</h2><ul class="coverage">
         ${ps.map((p) => `<li>✓ ${p.cover}</li>`).join('')}${meta.sources.osha_insp ? `<li>${parts.some((x) => x.osha) ? '✓ Workplace inspections (OSHA and state programs), last 10 years, where the employer has this legal name' : '✗ Workplace inspections (OSHA): none in the last 10 years under this exact legal name in the states above (an employer can be listed under a store or trade name)'}</li>` : ''}${meta.sources.whd ? `<li>${parts.some((x) => x.wage) ? '✓ Federal wage and hour cases, last 10 years, where the employer has this legal name' : '✗ Federal wage and hour cases: none in the last 10 years under this exact legal name in the states above'}</li>` : ''}${meta.sources.nh_own ? `<li>${parts.some((x) => x.care) ? '✓ Nursing homes that name it as owner, operator, lender or other party (Medicare)' : '✗ Nursing homes: Medicare’s ownership file doesn’t have this exact legal name in the states above'}</li>` : ''}${meta.sources.nrc_list ? `<li>${parts.some((x) => x.nuke) ? '✓ Nuclear plants it owns or runs, or nuclear enforcement actions that name it (NRC, EIA)' : '✗ Nuclear plants and enforcement: this exact legal name isn’t in those lists for the states above'}</li>` : ''}
-        ${d.kind === 'employer' ? '<li>✗ Not checked yet for names that come only from Labor Department, Medicare or nuclear records: the global company register (GLEIF), SEC filings, state business registers, federal contracts and grants, the company’s PAC and lobbying</li><li>✗ EPA sites, EPA cases, mines and toxic releases: nothing joined to this name here</li></ul>' : `<li>${parts.some((x) => x.corporate) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : d.kind === 'epa' && d.same_name ? '✗ Global company register (GLEIF) and SEC filings: not matched, because another page here has the same legal name' : d.kind === 'epa' ? '✗ No clear match in the global company register (GLEIF) or SEC filings (most private companies have neither, and a name that more than one company has there is never matched)' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li>${d.kind === 'epa' ? '<li>✗ Not checked yet for names that come only from EPA’s records: state business registers, federal contracts and grants, the company’s PAC and lobbying</li>' : ''}${d.kind !== 'epa' && regStates().length ? `<li>${parts.some((x) => x.registry) ? `✓ State business registers (${e(andList(regStates()))} only): where the company was formed` : `✗ State business registers: no clear match in the ones we check (${e(andList(regStates()))})`}</li>` : ''}${d.kind === 'epa' ? '' : `<li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>`}${one && d.kind !== 'epa' ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>`}
+        ${d.kind === 'employer' && !checked ? '<li>✗ Not checked yet for names that come only from Labor Department, Medicare or nuclear records: the global company register (GLEIF), SEC filings, state business registers, federal contracts and grants, the company’s PAC and lobbying</li><li>✗ EPA sites, EPA cases, mines and toxic releases: nothing joined to this name here</li></ul>' : `<li>${parts.some((x) => x.corporate && Object.keys(x.corporate).length) ? '✓ Global company register (GLEIF LEI) and SEC filings, where the records tie them' : bare && d.same_name ? '✗ Global company register (GLEIF) and SEC filings: not matched, because another page here has the same legal name' : bare ? '✗ No clear match in the global company register (GLEIF) or SEC filings (most private companies have neither, and a name that more than one company has there is never matched)' : '✗ No match in the global company register (GLEIF) or SEC filings (most private companies have neither)'}</li>${bare && !checked ? '<li>✗ Not checked yet for names that come only from EPA’s records: state business registers, federal contracts and grants, the company’s PAC and lobbying</li>' : ''}${checked && regStates().length ? `<li>${parts.some((x) => x.registry) ? `✓ State business registers (${e(andList(regStates()))} only): where the company was formed` : `✗ State business registers: no clear match in the ones we check (${e(andList(regStates()))})`}</li>` : ''}${!checked ? '' : `<li>${parts.some((x) => x.money) ? '✓' : '✗'} Federal contracts and grants (USAspending), the company’s PAC (FEC) and federal lobbying (LDA)${parts.some((x) => x.money) ? ', where a record matches this company' : ': nothing matched this company’s legal name and states (a company can file under another name)'}${meta && meta.sources && !meta.sources.lda ? '. Lobbying reports: not collected yet' : ''}</li>`}${d.kind === 'employer' ? '<li>✗ EPA sites, EPA cases, mines and toxic releases: nothing joined to this name here</li>' : ''}${one && !bare ? `<li>✗ Not yet joined: ${d.kind === 'parent' ? 'mines' : 'EPA sites and toxic releases'} of the same company where the records don’t confirm it’s the same company</li>` : ''}</ul>`}
         <p class="muted-s">A blank means “not collected”, never “clean”. “Linked to” never means “did this.”</p></article>
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine([...new Set(parts.flatMap((x) => Object.keys(x.sources || {})))])}
@@ -839,18 +842,20 @@
   NAT.renderPath = async (a, b, el) => {
     await initReady;
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading the links between companies…</p></div>';
-    const ok = (k) => (/^[copfe]-[a-z0-9-]+$/i.test(k || '') ? k : null);
+    const ok = (k) => (/^[copfew]-[a-z0-9-]+$/i.test(k || '') ? k : null);
     try { if (!(await NAT.load())) throw new Error('no data'); linkIx = linkIx || window.TPCPath.index(await natJSON('nat/links.json')); } catch (err) {
       el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><h1 class="serif">Not available right now</h1><p>The list of links between companies didn’t load. Try again in a few minutes.</p><p><a href="#">Home</a></p></div>'; return; }
     const what = { controller: 'MSHA controller', operator: 'mine operator', parent: 'parent company (TRI)', family: 'corporate family' }, by = new Map(), [rows, extra] = await Promise.all([pages(), names()]);
     for (const r of rows) if (r[4]) { by.set(r[4], { key: r[5] || r[4], name: r[2] }); }
     for (const r of extra) by.set('e-' + r[0], { key: 'e-' + r[0], name: r[1] });
+    for (const [k, x] of linkIx.nodes) if (k.startsWith('w-')) by.set(k, { key: k, name: x.name });
     const lead = (k) => (ok(k) && by.has(k) ? by.get(k).key : null);
     window.TPCPath.render(el, linkIx, lead(a), lead(b), { e, n, role: roleText, src: srcRef, label: (k) => by.get(k),
       companies: async (q) => { const v = q.toLowerCase(), seen = new Set();
+        const more = (await wsFind(q, 2000).catch(() => ({ rows: [] }))).rows.filter((r) => linkIx.adj.has('w-' + r[0])).slice(0, 8);
         return rows.filter((r) => r[4] && (r[2] || '').toLowerCase().includes(v)).sort((x, y) => (y[2].toLowerCase().startsWith(v) - x[2].toLowerCase().startsWith(v)) || y[3].length - x[3].length)
           .filter((r) => { const k = r[5] || r[4]; return seen.has(k) ? false : seen.add(k); }).slice(0, 12)
-          .map((r) => ({ key: r[5] || r[4], name: r[2], what: `${what[r[0]] || ''} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}` })).concat(nameHits(extra, q, 8).map((r) => ({ key: 'e-' + r[0], name: r[1], what: `name in EPA records · ${nameWhat(r).replace(/<[^>]*>/g, '')}` }))); } });
+          .map((r) => ({ key: r[5] || r[4], name: r[2], what: `${what[r[0]] || ''} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}` })).concat(nameHits(extra, q, 8).map((r) => ({ key: 'e-' + r[0], name: r[1], what: `name in EPA records · ${nameWhat(r).replace(/<[^>]*>/g, '')}` }))).concat(more.map((r) => ({ key: 'w-' + r[0], name: r[1], what: 'name in Labor Department, Medicare or nuclear records' }))); } });
   };
 
   // ------------------------------------------------------------ search ----

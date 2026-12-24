@@ -385,39 +385,6 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         for t in p['same']:
             twins[t].append(k)
         names[k] = p['name']
-    sec = corporate.load_sec(sec_dir) if sec_dir and os.path.isdir(os.path.join(sec_dir, 'c')) else None
-    # A name-only page is tied to a register entry or SEC filer only if that name is the only one of its kind there. One that shares
-    # its name with an existing page is left to that page.
-    corp, cfam = corporate.link(dict(nodes, **{k: {'names': {p['name']}, 'states': p['states'], 'alone': True} for k, p in eco.items() if not p['same']}), sec, gleif)
-    if sec:
-        sm = json.load(open(os.path.join(sec_dir, 'meta.json'), encoding='utf-8'))
-        meta['sources']['sec_ex'] = {'title': 'SEC EDGAR: listed companies, annual-report subsidiaries (Exhibit 21), mine-safety exhibits (Exhibit 95)',
-                                     'url': 'https://www.sec.gov/edgar/search/', 'pulled': sm.get('as_of'), 'raw_published': True,
-                                     'sha256': __import__('hashlib').sha256(open(os.path.join(sec_dir, 'index.json'), 'rb').read()).hexdigest(),
-                                     'note': f"{sm.get('companies')} companies, built by home/sec_national.py (sec-data branch)"}
-    if gleif:
-        meta['sources'].update(gleif.get('meta', {}))
-    # State registers (registry.REG): where the company was formed
-    regs, rstats = {}, {}
-    wanted = {x for n in shown.values() for x in registry.keys_of(n['names'])}
-    for st, (path, src) in (reg_files or {}).items():
-        regs[st] = registry.load(st, path, wanted)
-        meta['sources']['reg_' + st.lower()] = src
-    reg, rstats = registry.link(shown, regs, corp, groups)
-    # Phase C step 4: federal awards (USAspending), company PACs (FEC), lobbying (LDA)
-    money_in = money_in or {}
-    mon, mstats = money.link(nodes, corp, groups, money_in.get('usas'), money_in.get('fec'), money_in.get('lda'))
-    for v in mon.values():             # a sole proprietorship under a person's name is never listed as a SAM.gov child
-        u = v.get('usas')
-        if u and u['sam_children']:
-            u['sam_children'] = [r for r in u['sam_children'] if not N.is_person(r['name'])]
-    meta['sources'].update(money_in.get('meta', {}))
-    coal = coal_link(shown, coal_rows, cache, cols, groups)
-    stats['coal_pages'] = len(coal)
-    land = land_link(shown, land_rows, cache, cols, groups)
-    stats['land_pages'] = len(land)
-    stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
-    stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
     labor, left, lcols, only = {}, {}, {}, {}
     for sect in LABOR:
         labor[sect], left[sect], p = {}, {'rows': [], 'at': {}}, os.path.join(cache, sect + '_rows.json.gz')
@@ -438,6 +405,44 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             p['same'] = sorted(by_legal.get(p['legal'], ())) + [e] * (e in eco)
             for t in p['same']:
                 wtwins[t].append(k)
+    # The pages that are only a name (EPA's records; Labor Department, Medicare and nuclear records). `alone`: see corporate.unique_match.
+    bare = {k: {'names': {p['name']}, 'states': p['states'], 'live_states': p['states'], 'alone': True} for k, p in [*eco.items(), *only.items()]}
+    single = {k: bare[k] for k, p in [*eco.items(), *only.items()] if not p['same']}
+    sec = corporate.load_sec(sec_dir) if sec_dir and os.path.isdir(os.path.join(sec_dir, 'c')) else None
+    # A name-only page is tied to a register entry or SEC filer only if that name is the only one of its kind there. One that shares
+    # its name with an existing page is left to that page.
+    corp, cfam = corporate.link(dict(nodes, **single), sec, gleif)
+    if sec:
+        sm = json.load(open(os.path.join(sec_dir, 'meta.json'), encoding='utf-8'))
+        meta['sources']['sec_ex'] = {'title': 'SEC EDGAR: listed companies, annual-report subsidiaries (Exhibit 21), mine-safety exhibits (Exhibit 95)',
+                                     'url': 'https://www.sec.gov/edgar/search/', 'pulled': sm.get('as_of'), 'raw_published': True,
+                                     'sha256': __import__('hashlib').sha256(open(os.path.join(sec_dir, 'index.json'), 'rb').read()).hexdigest(),
+                                     'note': f"{sm.get('companies')} companies, built by home/sec_national.py (sec-data branch)"}
+    if gleif:
+        meta['sources'].update(gleif.get('meta', {}))
+    # State registers (registry.REG): where the company was formed
+    regs, rstats = {}, {}
+    wanted = {x for n in [*shown.values(), *single.values()] for x in registry.keys_of(n['names'])}
+    for st, (path, src) in (reg_files or {}).items():
+        regs[st] = registry.load(st, path, wanted)
+        meta['sources']['reg_' + st.lower()] = src
+    reg, rstats = registry.link(shown, regs, corp, groups)
+    nreg, nrstats = registry.link(single, regs, corp)
+    reg.update(nreg)
+    # Phase C step 4: federal awards (USAspending), company PACs (FEC), lobbying (LDA)
+    money_in = money_in or {}
+    mon, mstats = money.link(nodes, corp, groups, money_in.get('usas'), money_in.get('fec'), money_in.get('lda'), bare)
+    for v in mon.values():             # a sole proprietorship under a person's name is never listed as a SAM.gov child
+        u = v.get('usas')
+        if u and u['sam_children']:
+            u['sam_children'] = [r for r in u['sam_children'] if not N.is_person(r['name'])]
+    meta['sources'].update(money_in.get('meta', {}))
+    coal = coal_link(shown, coal_rows, cache, cols, groups)
+    stats['coal_pages'] = len(coal)
+    land = land_link(shown, land_rows, cache, cols, groups)
+    stats['land_pages'] = len(land)
+    stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
+    stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
     src_l = {'osha': {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}, 'wage': {k: v for k, v in meta['sources'].items() if k == 'whd'},
              'care': {k: v for k, v in meta['sources'].items() if k.startswith('nh_')},
              'nuke': {k: v for k, v in meta['sources'].items() if k.startswith('nrc_') or k == 'eia860'}}
@@ -470,6 +475,24 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         if same:
             obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'nuclear': len(only[k]['nuke']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
 
+    def tie(key, obj, flat=False):
+        """What the registers, SEC filings, awards, PAC and lobbying records say, where matched, with their sources."""
+        def src(ks):
+            obj['sources'] = dict(obj['sources'], **{k: 1 if flat else meta['sources'][k] for k in ks if k in meta['sources']})
+        if key in corp:
+            c = dict(corp[key])
+            fids = c.pop('families', [])
+            if fids:
+                c['families'] = [{'id': f, 'name': cfam[f]['name'], 'pages': len(cfam[f]['members'])} for f in fids]
+            obj['corporate'] = c
+            src([k for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'])
+        if key in reg:
+            obj['registry'] = reg[key]
+            src(['reg_' + x['state'].lower() for x in reg[key]])
+        if key in mon:
+            obj['money'] = mon[key]
+            src(MKEYS)
+
     def write(key, obj):
         """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
         records), turn row lists into tables, write. A record-scope match on the page itself drops the page."""
@@ -481,20 +504,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             stats['joined'] += 1
         if key in maybe:
             obj['maybe'] = [dict(ref(m['key']), why=m['why']) for m in maybe[key]]
-        if key in corp:
-            c = dict(corp[key])
-            fids = c.pop('families', [])
-            if fids:
-                c['families'] = [{'id': f, 'name': cfam[f]['name'], 'pages': len(cfam[f]['members'])} for f in fids]
-            obj['corporate'] = c
-            obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in meta['sources'] if k.startswith('gleif_') or k == 'sec_ex'})
-            stats['corp'] += 1
-        if key in reg:
-            obj['registry'] = reg[key]
-            obj['sources'] = dict(obj['sources'], **{'reg_' + x['state'].lower(): meta['sources']['reg_' + x['state'].lower()] for x in reg[key]})
-        if key in mon:
-            obj['money'] = mon[key]
-            obj['sources'] = dict(obj['sources'], **{k: meta['sources'][k] for k in MKEYS})
+        tie(key, obj)
+        stats['corp'] += key in corp
         if key in coal:
             obj['coal'] = coal[key]
             obj['sources'] = dict(obj['sources'], osmre=meta['sources']['osmre'])
@@ -607,13 +618,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     for k, p in eco.items():
         obj = {'kind': 'epa', 'id': k[2:], 'name': p['name'], 'also': p['names'], 'as_of': meta['built'], 'sources': src_e}
         near(k, obj)
-        if k in corp:
-            c = dict(corp[k])
-            fids = c.pop('families', [])
-            if fids:
-                c['families'] = [{'id': f, 'name': cfam[f]['name'], 'pages': len(cfam[f]['members'])} for f in fids]
-            obj['corporate'] = c
-            obj['sources'] = dict(src_e, **{x: v for x, v in meta['sources'].items() if x.startswith('gleif_') or x == 'sec_ex'})
+        tie(k, obj)
         obj.update(epa_sites=p['sites'], epa_cases=p['cases'])
         for sect in LABOR:
             if k in labor[sect]:
@@ -647,6 +652,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     for k, p in only.items():
         obj = {'kind': 'employer', 'id': k[2:], 'name': p['name'], 'also': p['names'], 'as_of': meta['built'], 'sources': {x: 1 for t in LABOR if p[t] for x in src_l[t]}}
         near(k, obj)
+        tie(k, obj, True)
         for sect in LABOR:
             if p[sect]:
                 obj[sect] = labor_sort(p[sect], sect)
@@ -666,6 +672,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             else:
                 obj.pop(sect, None)
         wdone[k] = obj
+        if obj.get('corporate') or obj.get('money'):              # only these can be linked to another company
+            pages[k] = links.light(obj)
+            keys.add(k)
     OC.save(nat, wdone, lcols)
     w_of = {p['legal']: k for k, p in only.items()}
     for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu')):
@@ -689,6 +698,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     kfips.update({'o-' + k: {r['fips'] for r in v} for k, v in op.items()})
     kfips.update({'p-' + k: {f for f, _, _ in v} for k, v in par.items()})
     kfips.update({k: {s['fips'] for s in eco[k]['sites']} for k in done})
+    kfips.update({k: {r['fips'] for t in LABOR for r in only[k][t] if r.get('fips')} for k in wdone if k in corp})
     fam_rows = []
     for fid, f in cfam.items():               # one small page per corporate family (2+ of our pages)
         mem = [dict(ref(k), via=f['via'].get(k, []), lei=(corp[k].get('lei') or {}).get('lei'), sec=(corp[k].get('sec') or {}).get('cik'))
@@ -745,6 +755,11 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                         'pages_with_possible_matches': len(maybe), 'join_rule': companies.ALGO,
                         'links': len(lk['edges']), 'linked_nodes': len(lk['nodes']),
                         'suppressions_applied': {k[4:]: v for k, v in stats.items() if k.startswith('sup:')}}
+    nd = [k for k in [*done, *wdone] if k in corp or k in reg or k in mon]
+    meta['families']['name_pages'] = {'pages': len(done) + len(wdone), 'matched': len(nd), 'lei_or_sec': sum(1 for k in nd if k in corp), 'registers': sum(1 for k in nd if k in reg),
+                                      'parent': sum(1 for k in nd if k in corp and (corp[k].get('sec_parent_lists') or {'direct', 'ultimate'} & set(corp[k].get('lei') or ()))),
+                                      **{n: sum(1 for k in nd if t in mon.get(k, ())) for n, t in (('awards', 'usas'), ('pac', 'fec'), ('lobbying', 'lda'))},
+                                      'register_disagrees': nrstats.get('home_state_disagrees', 0)}
     with open(os.path.join(nat, 'meta.json'), 'w', encoding='utf-8') as fh:
         json.dump(meta, fh, separators=(',', ':'), ensure_ascii=False)
     N.log('Family pages:', meta['families'])

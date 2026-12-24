@@ -157,7 +157,7 @@ def link(nodes, regs, corp=None, groups=None):
                 continue
             for x, k in cand.values():
                 if x['home']:
-                    hits.append(dict(x, why=[f'same legal name ({k!r})', f'it has mines or facilities in {EN.US[st]}, whose register this is']))
+                    hits.append(dict(x, why=[f'same legal name ({k!r})', f'it has {"records" if n.get("alone") else "mines or facilities"} in {EN.US[st]}, whose register this is']))
         if not hits:
             continue
         out[key] = hits

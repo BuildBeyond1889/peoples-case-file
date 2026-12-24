@@ -43,6 +43,18 @@ class MoneyLink(unittest.TestCase):
         self.assertEqual(kids, ['U4'])
         self.assertIn("same legal name ('acme coal llc')", out['c-1']['usas']['recipients'][0]['why'])
 
+    def test_pages_that_are_only_a_name(self):
+        bare = lambda nm, *st: {'names': {nm}, 'states': set(st)}
+        names = {'w-acme': bare('Acme Coal LLC', 'KY', 'OH'), 'w-twin': bare('Twin Mining Inc', 'WV'), 'w-sub': bare('Acme Sub Inc', 'TN'), 'e-sub': bare('Acme Sub LLC', 'TN'), 'e-far': bare('Delta Corp', 'TX')}
+        out, st = M.link(self.nodes, self.corp, self.groups, usas=self.usas, names=names)
+        got = {k: sorted(r['uei'] for r in v['usas']['recipients']) for k, v in out.items()}
+        # U1 and U5 stay with the mine company; U2 is in a state only the name page has; U3 fits two companies and is offered to nobody
+        self.assertEqual(got, {'c-1': ['U1', 'U5'], 'p-acme': ['U1', 'U5'], 'c-4': ['U6'], 'w-acme': ['U2'], 'w-sub': ['U4']})
+        before, _ = M.link(self.nodes, self.corp, self.groups, usas=self.usas)
+        self.assertEqual({k: out[k] for k in before}, before)                    # company pages don't change
+        cl = {'9': {'id': '9', 'name': 'Acme Sub', 'state': 'TN', 'ppb': None, 'years': {}}}
+        self.assertEqual(M.link({}, {}, {}, lda=cl, names=names)[0], {})         # the looser lobbying step is not for these
+
     def test_contact_details_dropped(self):
         self.usas[(2025, 'contracts')]['rec']['U1'][8] = [[1000.0, 'https://x', 'DOE', 'PARTS. POC: J DOE EMAIL: j@x.gov', 'A1']]
         out, _ = M.link(self.nodes, self.corp, self.groups, usas=self.usas)

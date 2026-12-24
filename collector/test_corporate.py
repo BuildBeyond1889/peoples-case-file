@@ -61,7 +61,8 @@ class Corporate(unittest.TestCase):
             'o-7': {'names': {'Elk Hollow Coal LLC'}, 'states': {'MO'}, 'mines': set(), 'active': set()},    # Exhibit 21
             'c-8': {'names': {'Big Coal Holdings Inc'}, 'states': {'WV'}, 'mines': {'m9', 'a', 'b', 'c'}, 'active': {'m9', 'a', 'b', 'c'}},
         }
-        out, fam = K.link(nodes, self.sec, self.gl)
+        out, fam = K.link(dict(nodes, zz={'names': {'Nobody Has This Inc'}, 'states': {'KY'}, 'alone': True}), self.sec, self.gl)
+        self.assertNotIn('zz', out)                          # no match leaves no empty entry
         self.assertEqual(out['c-1']['lei']['lei'], 'L1')
         self.assertEqual(out['c-1']['lei']['direct']['lei'], 'L2')
         self.assertEqual(out['c-1']['lei']['direct']['since'], '2020-01-01')

@@ -45,7 +45,7 @@ FEC_CMTE = 'https://www.fec.gov/data/committee/'
 FEC_CAND = 'https://www.fec.gov/data/candidate/'
 LOANS = {'07', '08'}
 INSURANCE = {'09'}
-CONTACT = __import__('re').compile(r'(?i)@|\bPOC\b|CONTACT|E-?MAIL|PHONE|\bTEL\b|\(?\d{3}\)?[\s.-]\d{3}[.-]\d{4}|\b(?:MR|MS|MRS)\.')
+CONTACT = __import__('re').compile(r'(?i)@|\bPOC\b|CONTACT|E-?MAIL|PHONE|\bTEL\b|\bACCT\b|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}|\b(?:MR|MS|MRS)\.')
 UA = {'User-Agent': 'peoples-case-file (public-records research)'}
 import lda as LDA  # noqa: E402
 
@@ -324,18 +324,23 @@ def page_states(n, c):
     return st
 
 
-def match(nodes, corp, index, company_of):
-    """{page key: [(record id, legal key, shared states)]}; drops records that match pages of more than one company."""
+def match(nodes, corp, index, company_of, names=None):
+    """{page key: [(record id, legal key, shared states)]}; drops records that match pages of more than one company.
+    names: pages that are only a name (epa_companies, osha_companies). They come second: a record that fits a company
+    page, even one dropped because it fits two, is never offered to them."""
     hits = defaultdict(list)
     seen = defaultdict(set)
     for key, n in nodes.items():
         ps = page_states(n, corp.get(key) or {})
-        for k in {EN.legal_key(x) for x in n['names'] if x} - {''}:
+        for k in sorted({EN.legal_key(x) for x in n['names'] if x} - {''}):
             for i, st in index.get(k, []):
                 if st & ps:
                     hits[key].append((i, k, sorted(st & ps)))
                     seen[i].add(company_of(key))
-    return {key: [h for h in hs if len(seen[h[0]]) == 1] for key, hs in hits.items()}
+    out = {key: [h for h in hs if len(seen[h[0]]) == 1] for key, hs in hits.items()}
+    if names:
+        out.update(match(names, corp, {k: v for k, v in ((k, [x for x in v if x[0] not in seen]) for k, v in index.items()) if v}, lambda k: k))
+    return {k: v for k, v in out.items() if v}
 
 
 _FORMS = set(EN.FORMS) | set(EN.FORMS.values())
@@ -365,7 +370,7 @@ def match_short(nodes, corp, lda, company_of):
     full, exact = defaultdict(list), defaultdict(list)
     for key, n in nodes.items():
         ps = page_states(n, corp.get(key) or {})
-        for k in {EN.legal_key(x) for x in n['names'] if x} - {''}:
+        for k in sorted({EN.legal_key(x) for x in n['names'] if x} - {''}):
             exact[k].append(ps)
             if stem(k) and stem(k) != k:
                 full[stem(k)].append((key, k, ps))
@@ -385,7 +390,8 @@ def match_short(nodes, corp, lda, company_of):
     return out
 
 
-def link(nodes, corp, groups, usas=None, fec=None, lda=None):
+def link(nodes, corp, groups, usas=None, fec=None, lda=None, names=None):
+    """names: see match. They never get the looser lobbying step (match_short)."""
     company_of = lambda k: groups[k]['lead'] if k in groups else k  # noqa: E731
     out = defaultdict(dict)
     stats = Counter()
@@ -426,7 +432,7 @@ def link(nodes, corp, groups, usas=None, fec=None, lda=None):
                     'agencies': [[k, round(v, 2)] for k, v in ag.most_common(4)],
                     'top': [{'amt': t[0], 'url': t[1], 'agency': t[2], 'what': t[3], 'id': t[4]} for t in top[:3]],
                     'url': f'https://www.usaspending.gov/search?form_fields=%7B%22selectedRecipients%22%3A%5B%22{uei}%22%5D%7D'}
-        for key, hs in match(nodes, corp, idx, company_of).items():
+        for key, hs in match(nodes, corp, idx, company_of, names).items():
             if not hs:
                 continue
             got = []
@@ -449,7 +455,7 @@ def link(nodes, corp, groups, usas=None, fec=None, lda=None):
     if fec:
         pacs = fec['pacs']
         idx = _index(pacs.items(), lambda e: [e.get('connected')], lambda e: [e.get('state')])
-        for key, hs in match(nodes, corp, idx, company_of).items():
+        for key, hs in match(nodes, corp, idx, company_of, names).items():
             got = []
             for cid, k, st in hs:
                 e = pacs[cid]
@@ -468,7 +474,7 @@ def link(nodes, corp, groups, usas=None, fec=None, lda=None):
                 stats['fec'] += 1
     if lda:
         idx = _index(lda.items(), lambda e: [AFFILIATES.sub('', e['name'] or '')], lambda e: [e['state'], e['ppb']])
-        exact, short = match(nodes, corp, idx, company_of), match_short(nodes, corp, lda, company_of)
+        exact, short = match(nodes, corp, idx, company_of, names), match_short(nodes, corp, lda, company_of)
         for key in sorted(set(exact) | set(short)):
             got = []
             for cid, k, st, same in [(*h, True) for h in exact.get(key, [])] + [(*h, False) for h in short.get(key, [])]:

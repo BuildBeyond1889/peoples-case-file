@@ -13,10 +13,11 @@
 
   // parts: the joined records of one company (or one family file); fams: its corporate family files.
   // -> { center, nodes: [{ id, g, name, sub, tone, key, url, link, text[], src[], weak }], mines: Map(operator id -> nodes) }
+  const pageKey = (p) => (p.kind === 'employer' ? 'w' : p.kind[0]) + '-' + p.id;
   function model(parts, fams, H) {
     const d = parts[0], nodes = [], have = new Set(), byOp = new Map();
-    const mine = new Set(parts.map((p) => p.kind[0] + '-' + p.id));                      // this company's own pages
-    const center = { id: 'center', name: d.name, key: d.kind === 'family' ? 'f-' + d.id : (d.company ? d.company.lead : d.kind[0] + '-' + d.id) };
+    const mine = new Set(parts.map(pageKey));                      // this company's own pages
+    const center = { id: 'center', name: d.name, key: d.kind === 'family' ? 'f-' + d.id : (d.company ? d.company.lead : pageKey(d)) };
     const add = (x) => { if (have.has(x.id)) return false; have.add(x.id); nodes.push(x); return true; };
     const me = d.name, pasts = [];
 

@@ -48,6 +48,43 @@ class Families(unittest.TestCase):
                 d[t] = [dict(zip(d[t]['cols'], r)) for r in d[t]['rows']]
         return d
 
+    def test_names_from_labor_records(self):
+        """A page that is only a name gets awards and a parent of its own; one that shares a mine company's name gets no parent."""
+        import gzip
+        cols = ['case', 'name', 'fips', 'state', 'end', 'viol', 'back', 'penalty', 'workers', 'minors']
+        row = lambda i, nm, f, s: [i, nm, f, s, '2025-01-01', 1, 5, 0, 1, 0]
+        rows = [row(1, 'Zed Bakery LLC', '21095', 'KY'), row(2, 'Op B Inc', '21095', 'KY'), row(3, 'Zed Holdings Inc', '54005', 'WV')]
+        with gzip.open(os.path.join(self.d, 'wage_rows.json.gz'), 'wt') as f:
+            json.dump({'cols': cols, 'rows': rows}, f)
+        p = os.path.join(self.d, 'meta.json')
+        m = json.load(open(p))
+        m['cols']['wage'] = cols
+        m['sources'].update(whd={}, usas={}, sec_ex={})
+        json.dump(m, open(p, 'w'))
+        os.makedirs(os.path.join(self.d, 'wh'))
+        rec = lambda nm, st: [nm, None, None, st, 10.0, 1, 0, [], []]
+        usas = {(2025, 'contracts'): {'rec': {'U1': rec('ZED BAKERY LLC', 'KY'), 'U2': rec('OP B INC', 'KY'), 'U3': rec('OP B INC', 'WV')}}}
+        co = {7: {'cik': 7, 'name': 'Zed Holdings Inc', 'tickers': [], 'exchanges': [], 'inc': 'DE', 'hq': 'LEXINGTON, KY', 'edgar': '', 'states': {'DE', 'KY', 'WV'}, 'former': [], 'subs_src': None}}
+        subs = {'zed bakery llc': [('Zed Bakery LLC', 7)], 'op b inc': [('Op B Inc', 7)]}
+        os.makedirs(os.path.join(self.d, 'sec', 'c'))
+        for n in ('meta', 'index'):
+            json.dump({}, open(os.path.join(self.d, 'sec', n + '.json'), 'w'))
+        with mock.patch.object(families.corporate, 'load_sec', lambda d: (co, {}, subs)):
+            st = families.build(self.d, self.d, os.path.join(self.d, 'sec'), None, {'usas': usas, 'meta': {}})
+        w = {}
+        for f in os.listdir(os.path.join(self.d, 'wp')):
+            w.update(json.load(open(os.path.join(self.d, 'wp', f)))['pages'])
+        zed, twin = w['w-zed-bakery-llc'], w['w-op-b-inc']
+        self.assertEqual((zed['money']['usas']['recipients'][0]['uei'], zed['corporate']['sec_parent_lists'][0]['cik'], zed['sources']), ('U1', 7, {'whd': 1, 'usas': 1, 'sec_ex': 1}))
+        self.assertEqual([r['uei'] for r in twin['money']['usas']['recipients']], ['U2'])
+        self.assertNotIn('corporate', twin)                 # which of the two companies it is, nothing says
+        self.assertEqual([r['uei'] for r in self.page('o-O2')['money']['usas']['recipients']], ['U3'])
+        self.assertEqual((st['name_pages']['pages'], st['name_pages']['matched'], st['name_pages']['parent']), (3, 3, 1))
+        fam = json.load(open(os.path.join(self.d, 'fam', 'f-s7.json')))
+        self.assertLessEqual({'w-zed-bakery-llc', 'w-zed-holdings-inc'}, {x['key'] for x in fam['members']})
+        lk = json.load(open(os.path.join(self.d, 'links.json')))
+        self.assertIn('w-zed-bakery-llc', json.dumps(lk))
+
     def test_dates(self):
         """Start dates and earlier stints from MSHA's history; the 1950 stand-in is unknown; no individual's name or ID gets through."""
         cols = ['CONTROLLER_ID', 'CONTROLLER_NAME', 'CONTROLLER_START_DT', 'CONTROLLER_END_DT', 'CONTROLLER_TYPE', 'MINE_ID', 'MINE_NAME',

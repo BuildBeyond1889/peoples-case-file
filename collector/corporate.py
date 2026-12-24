@@ -249,7 +249,7 @@ def link(nodes, sec=None, gleif=None):
         joint = joint_lists(co, subs)
         for key, n in nodes.items():
             ex95 = defaultdict(list)
-            for m in n.get('mines') or ():
+            for m in sorted(n.get('mines') or ()):
                 for f in smines.get(m, []):
                     ex95[f['cik']].append(m)
             act = n.get('active') or set()
@@ -266,7 +266,7 @@ def link(nodes, sec=None, gleif=None):
                 out[key]['sec_reports'] = [{'cik': c, 'name': co[c]['name'] if c in co else None, 'mines': len(ms), 'of': total,
                                             'most': c in most,
                                             'url': next((f['url'] for m in ms[:1] for f in smines[m] if f['cik'] == c), None)}
-                                           for c, ms in sorted(ex95.items(), key=lambda kv: -len(kv[1]))][:10]
+                                           for c, ms in sorted(ex95.items(), key=lambda kv: (-len(kv[1]), kv[0]))][:10]
             ex95 = {c: ms for c, ms in ex95.items() if c in most}
             hit = unique_match(lk(n['names']), by_name, n['states'], lambda e, x=ex95: e['cik'] in x, alone=n.get('alone'))
             if hit and reused(hit[1], hit[0]['cik'], lk([hit[0]['name'], sec_name(hit[0]['name'])]), us_now):
@@ -285,7 +285,7 @@ def link(nodes, sec=None, gleif=None):
                 out[key]['sec']['why'] = why
             # named as a subsidiary in an annual report (Exhibit 21)
             found = []
-            for k in lk(n['names']):
+            for k in sorted(lk(n['names'])):
                 for sub, pc in subs.get(k, []):
                     p = co.get(pc)
                     if not p or (out[key].get('sec') or {}).get('cik') == pc or pc in joint or k in lk([p['name'], sec_name(p['name'])]):
@@ -357,4 +357,4 @@ def link(nodes, sec=None, gleif=None):
     for fid, f in families.items():
         for k in f['members']:
             out[k].setdefault('families', []).append(fid)
-    return dict(out), families
+    return {k: v for k, v in out.items() if v}, families        # looking a page up leaves an empty entry behind: not a match
