@@ -162,3 +162,7 @@ Each county's **coverage card** shows which ones are live: "State permits ✓ ·
 | State registers | 30 | 0 | 0 |
 
 Fixed from it, all stricter: an old or other name no longer matches when another company has that name now; an Exhibit 21 list shared by two filers, or a filer on its own list, names no parent; bare country codes in the global register (IN, CA, KY) are not read as US states; sole proprietors in that register are skipped. Cost: about ten correct links to renamed companies are dropped, some only until the global register catches up with the new name.
+
+## World Tree close calls (2026-12-23)
+
+The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-match-1.0) and facts already in the store that its first run did not use, 18,619 were settled: 12,389 duplicate entries folded into 9,729 companies. The facts: named at the same mine or EPA site; both with sites in one state; or both names from SEC ownership filings and only one EDGAR filer ever had the name. A shared state is not enough when the name is only common words or initials (Farmers Union Oil Co, D & M Coal Co). Groups with two IDs of one kind, two home jurisdictions or a clashing company of the same name stay apart. In fresh samples of the state-only group, 60 of 60 looked right. Each merge is in the audit table and can be undone; the audit has 0 errors. Script: `scripts/closecalls.py` beside the store. The site does not read this store yet, so no page changed.
