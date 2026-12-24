@@ -1,13 +1,14 @@
 """Pages and search entries for employers that no other page here covers, from the Labor Department's records (OSHA
-inspections, wage and hour cases) and Medicare's (nursing homes a company owns, runs or deals with) (nat/wp/, nat/ws/).
+inspections, wage and hour cases) Medicare's (nursing homes a company owns, runs or deals with)
+and the Nuclear Regulatory Commission's (plants, enforcement actions) (nat/wp/, nat/ws/).
 
 Those files give employers no company ID, only a name. So a page is one exact legal name (legal form kept), and says that the same
 name in two states can be two companies. Records already on another company's page (families.osha_link) are not repeated;
 what is left under the same name gets a page here and a "same name, not joined" link both ways. Names without a legal form,
 governments and anything that could be an individual's get none (epa_companies.legal, the rule the EPA name pages use).
 
-  <nat>/wp/<bundle>.json   {'cols': {'osha': [...], 'wage': [...], 'care': [...]}, 'pages': {key: page}}
-  <nat>/ws/<bucket>.json   {'con': [[id, name, inspections, with violations, 'KY OH', wage cases, back wages, nursing homes], ...]}: every name with a word that starts so
+  <nat>/wp/<bundle>.json   {'cols': {'osha': [...], 'wage': [...], 'care': [...], 'nuke': [...]}, 'pages': {key: page}}
+  <nat>/ws/<bucket>.json   {'con': [[id, name, inspections, with violations, 'KY OH', wage cases, back wages, nursing homes, nuclear records], ...]}: every name with a word that starts so
   <nat>/ws/index.json      {'con': how many names}, so the browser opens only the smallest list that can answer a search
 """
 import hashlib
@@ -23,10 +24,10 @@ import epa_owners
 ROWS_MAX = 100
 
 
-def gather(osha=(), wage=(), care=()):
-    """osha, wage, care: [(legal key, name without a store number, row), ...]. -> {page key: {'legal', 'name', 'names', 'states', 'osha', 'wage', 'care'}}"""
+def gather(osha=(), wage=(), care=(), nuke=()):
+    """osha, wage, care, nuke: [(legal key, name without a store number, row), ...]. -> {page key: {'legal', 'name', 'names', 'states', 'osha', 'wage', 'care', 'nuke'}}"""
     by = defaultdict(list)
-    for t, rows in (('osha', osha), ('wage', wage), ('care', care)):
+    for t, rows in (('osha', osha), ('wage', wage), ('care', care), ('nuke', nuke)):
         for k, nm, r in rows:
             by[k].append((nm, r, t))
     ids = Counter(EC.key_of(k) for k in by)
@@ -42,8 +43,8 @@ def gather(osha=(), wage=(), care=()):
         i = EC.key_of(k)[2:]
         if ids['e-' + i] > 1:                              # two legal names that would share an address
             i += '-' + hashlib.sha256(k.encode()).hexdigest()[:6]
-        out['w-' + i] = {'legal': k, 'name': name, 'names': sorted(also.values())[:20], 'states': {r['state'] for _, r, _ in by[k]},
-                         **{t: [r for _, r, x in by[k] if x == t] for t in ('osha', 'wage', 'care')}}
+        out['w-' + i] = {'legal': k, 'name': name, 'names': sorted(also.values())[:20], 'states': {r['state'] for _, r, _ in by[k] if r['state']},
+                         **{t: [r for _, r, x in by[k] if x == t] for t in ('osha', 'wage', 'care', 'nuke')}}
     return out
 
 
@@ -79,7 +80,7 @@ def save(nat, pages, cols):
         d = pages[k]
         by[EC.bundle(k)][k] = d
         o, w = d.get('osha') or {}, d.get('wage') or {}
-        row = [k[2:], d['name'], o.get('total', 0), o.get('cited', 0), ' '.join(d['totals']['states']), w.get('total', 0), w.get('back', 0), (d.get('care') or {}).get('total', 0)]
+        row = [k[2:], d['name'], o.get('total', 0), o.get('cited', 0), ' '.join(d['totals']['states']), w.get('total', 0), w.get('back', 0), (d.get('care') or {}).get('total', 0), (d.get('nuke') or {}).get('total', 0)]
         for s in sorted(starts(d['name'])):
             find[s].append(row)
     box = defaultdict(dict)
@@ -95,7 +96,7 @@ def save(nat, pages, cols):
 
 
 def mark(nat, sub, sect, cols, page_of, keys):
-    """Give each county's inspection (or wage case, or nursing home) list the page of every employer it names: 'pages': {name: page key}."""
+    """Give each county's inspection (or wage case, nursing home or nuclear plant) list the page of every employer it names: 'pages': {name: page key}."""
     n, d, i = 0, os.path.join(nat, sub), cols.index('name')
     with open(os.path.join(nat, 'counties.json'), encoding='utf-8') as fh:
         st = {r[0]: r[2] for r in json.load(fh)['rows']}

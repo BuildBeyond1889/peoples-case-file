@@ -21,7 +21,7 @@ from engine import normalize as EN  # noqa: E402
 
 ALGO = 'tpc-match-1.0 (engine/normalize.py legal names; collector/companies.py), plus the MSHA tie-breaker'
 TIED = 'an MSHA record ties them (this operator runs mines this controller controls)'
-KIND = {'c': 'MSHA mine controller', 'o': 'MSHA mine operator', 'p': 'parent company reported to EPA (TRI)', 'e': 'company name in EPA records', 'w': 'company name in Labor Department or Medicare records'}
+KIND = {'c': 'MSHA mine controller', 'o': 'MSHA mine operator', 'p': 'parent company reported to EPA (TRI)', 'e': 'company name in EPA records', 'w': 'company name in Labor Department, Medicare or nuclear records'}
 ORDER = {'c': 0, 'p': 1, 'o': 2}          # which page leads a joined company
 
 

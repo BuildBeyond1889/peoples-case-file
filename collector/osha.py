@@ -186,7 +186,7 @@ def last_good(path, why, all_cols=None, cols=None):
 
     def rule(x):
         if x and x not in memo:
-            memo[x] = epa_owners.company_name(x)
+            memo[x] = x if x in N.UTILITIES else epa_owners.company_name(x)
         return memo.get(x)
     for c, v in [(all_cols, d['named'])] + [(cols or all_cols, x) for x in d['listed'].values()]:
         at, own = [c.index(k) for k in ('name', 'trade') if k in c], c.index('owners') if 'owners' in c else None

@@ -215,6 +215,7 @@ OSHA_MAX, OSHA_MAX_E = 200, 40
 # the Labor Department's two files and Medicare's nursing homes: each row's number and date, and what is added up on a page
 LABOR = {'osha': ('insp', 'date', ('viol', 'serious', 'willful', 'repeat', 'open', 'penalty', 'deaths')),
          'wage': ('case', 'end', ('viol', 'workers', 'back', 'penalty', 'minors')),
+         'nuke': ('id', 'date', ('viol', 'site', 'counted')),                  # nuclear (NRC, EIA): one row per plant it runs or owns, one per enforcement action that names it
          'care': ('ccn', 'fined', ('harm', 'ij', 'fined', 'abuse'))}       # nursing homes (Medicare): one row per home and company
 CARE_MAX = 400
 STORE_NO = re.compile(r'[\s,]*#\s*\d+$')         # 'MENARDS INC #3102': the number is a store's, not part of the company's name
@@ -224,7 +225,7 @@ def labor_sort(v, sect):
     """What was cited first, then the clean ones, each newest first."""
     i, d, _ = LABOR[sect]
     v.sort(key=lambda r: (r[d], r[i]), reverse=True)
-    v.sort(key=lambda r: not (r['stake'] if sect == 'care' else r['viol'] or r.get('deaths')))
+    v.sort(key=lambda r: not (r['stake'] if sect == 'care' else r['site'] if sect == 'nuke' else r['viol'] or r.get('deaths')))
     return v
 
 
@@ -260,7 +261,7 @@ def osha_block(v, most, sect='osha'):
     w = v
     if sect == 'care':                # a lender's or supplier's page never adds up the fines of homes it doesn't own or run
         w, most = [r for r in v if r['stake']], CARE_MAX
-    return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': len(w) if sect == 'care' else sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v})},
+    return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': len(w) if sect == 'care' else sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v if r['state']})},
                 **{k: sum(r[k] for r in w) for k in LABOR[sect][2]})
 
 
@@ -438,7 +439,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             for t in p['same']:
                 wtwins[t].append(k)
     src_l = {'osha': {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}, 'wage': {k: v for k, v in meta['sources'].items() if k == 'whd'},
-             'care': {k: v for k, v in meta['sources'].items() if k.startswith('nh_')}}
+             'care': {k: v for k, v in meta['sources'].items() if k.startswith('nh_')},
+             'nuke': {k: v for k, v in meta['sources'].items() if k.startswith('nrc_') or k == 'eia860'}}
     # companies EPA's record names at the same site
     at, lead_of = defaultdict(list), lambda k: groups[k]['lead'] if k in groups else k
     for k, v in epa.items():
@@ -466,7 +468,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['beside_total'] = len(v)
         same = only[key]['same'] if key in only else (eco[key]['same'] if key in eco else twins.get(key, [])) + wtwins.get(key, [])
         if same:
-            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
+            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'nuclear': len(only[k]['nuke']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
 
     def write(key, obj):
         """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
@@ -655,7 +657,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                     stats['sup:' + sid] += c
             if not box or not any(obj.get(t) for t in LABOR):
                 continue
-        obj['totals'] = {'states': sorted({r['state'] for t in LABOR for r in obj.get(t) or []})}
+        obj['totals'] = {'states': sorted({r['state'] for t in LABOR for r in obj.get(t) or [] if r['state']})}
         for sect in LABOR:
             if obj.get(sect):
                 obj['totals'][sect] = Counter(r['state'] for r in obj[sect]).most_common()
@@ -666,7 +668,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         wdone[k] = obj
     OC.save(nat, wdone, lcols)
     w_of = {p['legal']: k for k, p in only.items()}
-    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh')):
+    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu')):
         if sect in lcols:
             at = left[sect]['at']
             stats[sect + '_named_links'] = OC.mark(nat, sub, sect, cols[sect], lambda nm, st: (lambda v: w_of.get(v) if isinstance(v, str) else lead_of(v[0]) if v else None)(at.get((nm, st))), keys | set(wdone))
@@ -727,7 +729,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
     meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'], 'with_osha': stats['osha_pages'], 'osha_inspections_on_pages': stats['osha_rows'],
                         'with_wage': stats['wage_pages'], 'wage_cases_on_pages': stats['wage_rows'], 'employer_wage_cases': stats['w_wage'],
-                        'with_homes': stats['care_pages'], 'home_links_on_pages': stats['care_links'], 'employer_home_links': stats['w_care'], 'care_county_names_linked': stats['care_named_links'], 'wage_county_names_linked': stats['wage_named_links'],
+                        'with_homes': stats['care_pages'], 'home_links_on_pages': stats['care_links'], 'employer_home_links': stats['w_care'], 'care_county_names_linked': stats['care_named_links'],
+                        'with_nuclear': stats['nuke_pages'], 'employer_nuclear_links': stats['w_nuke'], 'wage_county_names_linked': stats['wage_named_links'],
                         'employer_names': stats['w'], 'employer_names_multi_state': stats['w_multi'], 'employer_inspections': stats['w_osha'], 'osha_county_names_linked': stats['osha_named_links'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],
                         'parents': stats['p'], 'epa_names': stats['e'], 'epa_names_multi_state': sum(1 for d in done.values() if len(d['totals']['states']) > 1),

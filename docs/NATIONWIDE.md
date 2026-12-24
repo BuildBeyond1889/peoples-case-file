@@ -206,3 +206,15 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **People:** 181,413 of 253,822 owner rows are individuals (47,035 names). They are counted per home, never named; none is written to any published file. Organizations must pass `epa_owners.company_name`, which also leaves out family trusts. Chain names are left out when they share two words with a listed individual or aren't plainly a business's.
 - **Roles:** the file lists far more than owners. L (legal name), D, I, P, M and T are a stake; C (officer or director), S (lender) and A (additional disclosable party: landlords, accountants, suppliers) are not, and a company page never adds up the fines of homes where it has only those.
 - **Pages:** same matching rule as OSHA and wage cases. County lists are in `nat/nh/<FIPS>.json`.
+
+## Nuclear plants and enforcement (2026-12-24)
+
+- **Sources:** Nuclear Regulatory Commission (nrc.gov): reactor list, plants being decommissioned, fuel plants, the quarterly action matrix (JSON behind the NRC's own page) and the escalated enforcement lists since 1996 (reactor, fuel, materials licensees). Energy Information Administration form 860 for owners and shares (yearly zip; never its archive folder, which robots.txt closes). `collector/nuclear.py`, a step of its own after nursing homes, with the 45-day last good copy.
+- **Terms:** the NRC's site disclaimer says its material is a US government work with "no restrictions on use"; EIA's is public domain with a credit line.
+- **Why not the NRC spreadsheets:** its findings and scram files stop in May 2025 and its plant list is from 2022. The pages and the matrix are current, so green (minor) findings are not shown.
+- **What's in it:** 95 reactors at 55 running plants, 12 plants shut for good, 12 fuel plants, 79 sites in all; 1,889 enforcement actions (669 reactor, 69 fuel, 1,151 materials). Two plants are above normal oversight. $21.3 million in fines at the 79 sites.
+- **Site or company:** the reactor list names plants, not licensees, so those actions stay with the plant and are never totalled on a company page. Fuel and materials actions name the company. The materials list gives a state at most, so those are on company pages only. 34 reactor-list actions are for university reactors or plants that are gone and are not shown.
+- **Fines:** as listed. A fine proposed and then ordered under one case number counts once; cases the NRC withdrew are left out.
+- **Names:** the NRC's separate list of actions against individuals is not read. Descriptions, which can mention people, are never copied. 367 actions have a licensee name that isn't plainly a company (many are hospitals and universities) and are left out. `national.UTILITIES` lists utilities checked by hand whose names have no company word.
+- **Checked:** row counts and fines recounted with a separate table reader; every reactor's ownership shares add up to 100%.
+- **By hand:** `nuclear.POWER`, `SHUT` and `FUELS` tie docket numbers to plants and counties. A plant not in them is counted as unknown in the log and not shown: add it there.

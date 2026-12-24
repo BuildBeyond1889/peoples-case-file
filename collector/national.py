@@ -51,11 +51,12 @@ SOURCES = {
     'nh_own': ('Medicare: nursing home ownership', 'https://data.cms.gov/provider-data/dataset/y2hd-n93e'),
     'nh_fine': ('Medicare: nursing home fines and payment denials', 'https://data.cms.gov/provider-data/dataset/g6vv-u9sr'),
     'nh_cite': ('Medicare: nursing home health citations', 'https://data.cms.gov/provider-data/dataset/r5ix-sfxw'),
+    'eia860': ('EIA: form 860, power plant owners and shares, {year}', 'https://www.eia.gov/electricity/data/eia860/xls/eia860{year}.zip'),
     'gaz_zcta': ('Census Gazetteer, ZIP code areas', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_zcta_national.zip'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
-WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj', 'whd', 'nh_info', 'nh_own', 'nh_fine', 'nh_cite'}      # the case file names individuals; the Labor Department's give employers' addresses and injured people's ages
+WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj', 'whd', 'nh_info', 'nh_own', 'nh_fine', 'nh_cite', 'eia860'}      # the case file names individuals; the Labor Department's give employers' addresses and injured people's ages
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',
@@ -208,6 +209,12 @@ def clean(s, blank=None):
 
 # Same list as site/app.js CO_WORDS: a name without any of these is treated as an individual's.
 CO_WORDS = re.compile(r'\b(inc|llc|l\.l\.c|co|corp|corporation|company|companies|ltd|limited|lp|llp|plc|holdings?|group|energy|coal|mining|minerals?|resources?|trust|partners|partnership|fuels?|industries|enterprises?|associates|development|properties|land|bank|capital|investments?|ventures?|international|america|usa|services|contracting|construction|trucking|natural|power|steel|materials|global|commodities|operations)\b', re.I)
+
+
+# Utilities that run or own nuclear plants (collector/nuclear.py) whose names have no company word. Checked by hand; none is a person.
+UTILITIES = {'Energy Northwest', 'Dalton Utilities', 'Salt River Project', 'North Carolina Municipal Power Agency #1', 'Orlando Utilities Commission', 'Cooperative Energy', 'Austin Energy', 'Ameren UE',
+             'Dominion Generation', 'Old Dominion Electric Cooperative', 'Allegheny Electric Cooperative, Inc.', 'Kansas Electric Power Cooperative, Inc.', 'Southern California Public Power Authority',
+             'Massachusetts Municipal Wholesale Electric Company', 'Piedmont Municipal Power Agency'}
 
 
 def is_person(name, mtype=None):
