@@ -78,6 +78,38 @@ class Corporate(unittest.TestCase):
         self.assertEqual(sorted(f['members']), ['c-5', 'o-7'])
         self.assertNotIn('c-6', f['members'])
 
+    def test_country_codes_are_not_states(self):
+        self.assertEqual([K.gleif_state(x) for x in ('US-IN', 'IN', 'CA', 'KY', 'DE', 'CA-ON', 'PR', 'US', '', None)],
+                         ['IN', None, None, None, None, None, 'PR', None, None, None])
+        p = os.path.join(self.d, 'x.zip')
+        india = dict(ent('I1', 'Star Lite Corp', 'IN-PB'), **{'Entity.LegalJurisdiction': 'IN', 'Entity.LegalAddress.Country': 'IN', 'Entity.HeadquartersAddress.Country': 'IN'})
+        person = dict(ent('I2', 'Some Person', 'US-IN', other='Colors Inc'), **{'Entity.EntityCategory': 'SOLE_PROPRIETOR'})
+        zcsv(p, [dict(ent('L9', 'Real Sand Inc', 'US-IN'), **{'Entity.EntityCategory': 'GENERAL'}), india, person])
+        us = K.gleif_us(p)
+        self.assertEqual(us['star lite corp'][0]['states'], set())
+        self.assertNotIn('colors inc', us)
+        self.assertIsNone(K.unique_match({'star lite corp'}, us, {'IN'}))
+        self.assertIsNotNone(K.unique_match({'real sand inc'}, us, {'IN'}))
+
+    def test_old_name_another_company_uses_now(self):
+        p = os.path.join(self.d, 'lei3.zip')
+        zcsv(p, [ent('H1', 'Paving Partners Holdings Inc', 'US-AL', other='Paving Partners Inc'), ent('H2', 'Lime New Corp', 'US-AL', other='Lime Old Corp')])
+        c = lambda k, n, former=(): {'cik': k, 'name': n, 'tickers': [], 'exchanges': [], 'inc': 'DE', 'hq': 'X, AL', 'edgar': None, 'states': {'AL'}, 'former': list(former), 'subs_src': None}
+        co = {1: c(1, 'PAVING PARTNERS INC'), 2: c(2, 'BOILER TECH INC', ['BOILER CO']), 3: c(3, 'BOILER ENTERPRISES INC'),
+              4: c(4, 'UTILITY SOUTH CO'), 5: c(5, 'PEACH POWER CO'), 6: c(6, 'LABS INC /DE')}
+        subs = {'boiler co': [('Boiler Co', 3)], 'utility south co': [('Utility South Co', 4), ('Utility South Co', 5)],
+                'peach power co': [('Peach Power Co', 4), ('Peach Power Co', 5)], 'labs inc': [('Labs Inc', 6)]}
+        n = lambda x: {'names': {x}, 'states': {'AL'}, 'mines': set(), 'active': set()}
+        out, _ = K.link({'a': n('Paving Partners Inc'), 'b': n('Lime Old Corp'), 'c': n('Boiler Co'), 'd': n('Utility South Co'),
+                         'e': n('Peach Power Co'), 'f': n('Labs Inc')}, sec=(co, {}, subs), gleif=dict(self.gl, lei2=p))
+        self.assertNotIn('lei', out['a'])                             # the holding company's old name, its parent's name today
+        self.assertEqual(out['a']['sec']['cik'], 1)
+        self.assertEqual(out['b']['lei']['lei'], 'H2')                # nobody else uses it: still a match
+        self.assertNotIn('sec', out['c'])                             # a different filer has a company by this name now
+        self.assertEqual([x['cik'] for x in out['c']['sec_parent_lists']], [3])
+        for k in 'def':                                               # one report for two filers; a filer on its own list
+            self.assertNotIn('sec_parent_lists', out.get(k, {}))
+
 
 if __name__ == '__main__':
     unittest.main()

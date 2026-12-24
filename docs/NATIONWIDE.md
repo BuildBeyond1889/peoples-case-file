@@ -145,3 +145,20 @@ Each county's **coverage card** shows which ones are live: "State permits ✓ ·
 | **E. Readability pass** | Plain-English county summaries, glossary, compare-me, Spanish | Alongside A–D |
 
 **Cost:** $0 on GitHub Actions + Pages (+ Cloudflare R2 free tier if tiles outgrow Pages). The limits to watch are API quotas and Pages' 1 GB site size, and both are handled above.
+
+## Match check (2026-12-23)
+
+450 random matches were judged by hand against facts the matching rule does not use (addresses, site names, what the business does): 3 wrong, 4 unclear. That is about 0.7% wrong (95% range up to about 2%), or 1.6% if every unclear one is wrong. It is a sample of eleven match types, not weighted by size; register matches whose address is in the same county as a site were left out as the easy ones. Nobody was contacted, so "right" means the public records agree.
+
+| Match | Checked | Wrong | Unclear |
+| --- | --- | --- | --- |
+| Pages joined as one company | 65 | 0 | 1 |
+| EPA sites on a company page | 60 | 0 | 0 |
+| EPA cases on a company page | 30 | 0 | 0 |
+| Global register (LEI) | 105 | 1 | 2 |
+| SEC filer | 30 | 0 | 0 |
+| Listed as a subsidiary (Exhibit 21) | 45 | 2 | 0 |
+| Contracts, PACs, lobbying | 85 | 0 | 1 |
+| State registers | 30 | 0 | 0 |
+
+Fixed from it, all stricter: an old or other name no longer matches when another company has that name now; an Exhibit 21 list shared by two filers, or a filer on its own list, names no parent; bare country codes in the global register (IN, CA, KY) are not read as US states; sole proprietors in that register are skipped. Cost: about ten correct links to renamed companies are dropped, some only until the global register catches up with the new name.

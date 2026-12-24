@@ -40,6 +40,36 @@ def lk(names):
     return {EN.legal_key(x) for x in names if x} - {''}
 
 
+def sec_name(n):
+    """EDGAR marks some names with a state ('DEVON ENERGY CORP/DE'); that mark isn't part of the name."""
+    return re.sub(r'\s*/[A-Z]{2,3}/?\s*$', '', n or '')
+
+
+def joint_lists(co, subs):
+    """Filers whose Exhibit 21 can't say who the parent is: two filers use the same list, or each is on the other's
+    (Southern Company and Georgia Power file one report together)."""
+    lists = defaultdict(set)
+    for k, v in subs.items():
+        for _, p in v:
+            lists[p].add(k)
+    now = defaultdict(set)
+    for c in co.values():
+        for k in lk([sec_name(c['name'])]):
+            now[k].add(c['cik'])
+    same = defaultdict(set)
+    for p, ks in lists.items():
+        if len(ks) > 1:
+            same[frozenset(ks)].add(p)
+    joint = {p for v in same.values() if len(v) > 1 for p in v}
+    for p, ks in lists.items():
+        me = lk([sec_name((co.get(p) or {}).get('name'))])
+        for k in ks:
+            for q in now.get(k, set()) - {p}:
+                if me & lists.get(q, set()):
+                    joint |= {p, q}
+    return joint
+
+
 def state_of(v):
     """'US-KY' / 'KY' / 'LOUISVILLE, KY' -> 'KY'; anything else -> None."""
     v = (v or '').strip().upper()
@@ -77,15 +107,26 @@ def _csv(zpath):
     return csv.DictReader(io.TextIOWrapper(z.open(n), encoding='utf-8', newline=''))
 
 
+def gleif_state(v):
+    """'US-IN' -> 'IN'. A bare 'IN' in GLEIF is a country (India, not Indiana; CA is Canada, KY the Cayman Islands), except
+    US territories, which have country codes of their own."""
+    v = (v or '').strip().upper()
+    return state_of(v) if v.startswith('US-') or v in ('PR', 'GU', 'VI', 'AS', 'MP') else None
+
+
 def gleif_us(lei2):
     """US-tied LEIs (legal address, HQ or jurisdiction in the US), by legal key: {key: [entity, ...]}."""
     out = defaultdict(list)
     for r in _csv(lei2):
         if r.get('Entity.EntityStatus') != 'ACTIVE':
             continue
-        st = {s for s in (state_of(r.get('Entity.LegalJurisdiction')), state_of(r.get('Entity.LegalAddress.Region')),
-                          state_of(r.get('Entity.HeadquartersAddress.Region'))) if s}
-        if not st and 'US' not in (r.get('Entity.LegalAddress.Country'), r.get('Entity.HeadquartersAddress.Country')):
+        if r.get('Entity.EntityCategory') == 'SOLE_PROPRIETOR':       # a person's own business: the name can be the person's
+            continue
+        where = [r.get(c) for c in ('Entity.LegalJurisdiction', 'Entity.LegalAddress.Region', 'Entity.HeadquartersAddress.Region')]
+        st = {s for s in map(gleif_state, where) if s}
+        # a foreign company whose country code looks like a state stays in the index with no state: it can't match, but it
+        # still counts as another company with the name
+        if not any(map(state_of, where)) and 'US' not in (r.get('Entity.LegalAddress.Country'), r.get('Entity.HeadquartersAddress.Country')):
             continue
         other = {}
         for i in range(1, 6):
@@ -184,6 +225,18 @@ def link(nodes, sec=None, gleif=None):
     sec = (co, mines, subs) from load_sec; gleif = {'lei2', 'rr', 'repex'} paths. Returns {key: corporate dict} and
     families {family_id: {'name', 'lei', 'cik', 'members': [key, ...]}}."""
     out = defaultdict(dict)
+    us = gleif_us(gleif['lei2']) if gleif else {}
+    us_now = {k: {e['lei'] for e in v if k in lk([e['name']])} for k, v in us.items()}
+    sec_now = defaultdict(set)
+    for c in (sec[0].values() if sec else ()):
+        for k in lk([c['name'], sec_name(c['name'])]):
+            sec_now[k].add(c['cik'])
+
+    def reused(k, me, current, gleif_now):
+        """True when k is only an old or other name of the matched company and another company has it as its name now
+        (Construction Partners Holdings used to be Construction Partners, Inc.; today that is its parent)."""
+        return k not in current and bool((sec_now.get(k, set()) | gleif_now.get(k, set())) - {me} or (sec and sec[2].get(k)))
+
     # --- SEC: Exhibit 95 mine IDs (official IDs)
     if sec:
         co, smines, subs = sec
@@ -191,6 +244,7 @@ def link(nodes, sec=None, gleif=None):
         for c in co.values():
             for k in lk([c['name']] + c['former']):
                 by_name[k].append(c)
+        joint = joint_lists(co, subs)
         for key, n in nodes.items():
             ex95 = defaultdict(list)
             for m in n.get('mines') or ():
@@ -213,6 +267,8 @@ def link(nodes, sec=None, gleif=None):
                                            for c, ms in sorted(ex95.items(), key=lambda kv: -len(kv[1]))][:10]
             ex95 = {c: ms for c, ms in ex95.items() if c in most}
             hit = unique_match(lk(n['names']), by_name, n['states'], lambda e, x=ex95: e['cik'] in x, alone=n.get('alone'))
+            if hit and reused(hit[1], hit[0]['cik'], lk([hit[0]['name'], sec_name(hit[0]['name'])]), us_now):
+                hit = None
             if hit:
                 c, k = hit
                 why = [f'same legal name ({k!r})']
@@ -230,7 +286,7 @@ def link(nodes, sec=None, gleif=None):
             for k in lk(n['names']):
                 for sub, pc in subs.get(k, []):
                     p = co.get(pc)
-                    if not p or (out[key].get('sec') or {}).get('cik') == pc:
+                    if not p or (out[key].get('sec') or {}).get('cik') == pc or pc in joint or k in lk([p['name'], sec_name(p['name'])]):
                         continue
                     if n.get('alone') and len({x for _, x in subs[k]}) != 1:      # several filers list a subsidiary by this name
                         continue
@@ -242,9 +298,10 @@ def link(nodes, sec=None, gleif=None):
                 out[key]['sec_parent_lists'] = found[:10]
     # --- GLEIF
     if gleif:
-        us = gleif_us(gleif['lei2'])
         for key, n in nodes.items():
             hit = unique_match(lk(n['names']), us, n['states'], alone=n.get('alone'))
+            if hit and reused(hit[1], hit[0]['lei'], lk([hit[0]['name']]), us_now):
+                hit = None
             if hit:
                 e, k = hit
                 why = [f'same legal name ({k!r})']
