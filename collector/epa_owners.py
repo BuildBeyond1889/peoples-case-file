@@ -174,6 +174,10 @@ def _company(raw):
 
 
 # ------------------------------------------------------------------ owners ----
+KEEP_DAYS = 45      # how old the last good copy may be when a new one can't be read
+WAIT = 10
+
+
 class Remote(io.RawIOBase):
     """A file on a web server that can be read from any position, so one file can be taken out of a large zip."""
     def __init__(self, url):
@@ -199,12 +203,12 @@ class Remote(io.RawIOBase):
         n = min(len(b), self.size - self.pos)
         if n <= 0:
             return 0
-        for i in range(5):
+        for i in range(6):
             try:
                 q = urllib.request.Request(self.url, headers={'User-Agent': N.UA, 'Range': f'bytes={self.pos}-{self.pos + n - 1}'})
                 with urllib.request.urlopen(q, timeout=180) as r:
                     if r.status != 206 or r.headers.get('Last-Modified') != self.modified:
-                        raise RuntimeError('the file changed while it was being read')
+                        raise RuntimeError(f"not the part asked for (status {r.status}, file dated {r.headers.get('Last-Modified')}, was {self.modified})")
                     d = r.read()
                 if len(d) != n:
                     raise RuntimeError('short answer')
@@ -212,9 +216,9 @@ class Remote(io.RawIOBase):
                 self.pos += n
                 return n
             except Exception:
-                if i == 4:
+                if i == 5:
                     raise
-                time.sleep(5 * (i + 1))
+                time.sleep(WAIT * 2 ** i)               # 10 s, then up to 160 s: EPA's servers have short outages
 
 
 def _ended(s, today):
@@ -271,14 +275,19 @@ def extract(z, today=None):
 def owners_download(cache, max_age_days=6):
     p = os.path.join(cache, 'frs_owners.json.gz')
     if not (os.path.exists(p) and time.time() - os.path.getmtime(p) < max_age_days * 86400):
-        src = Remote(FRS_URL)
-        with zipfile.ZipFile(io.BufferedReader(src, 16 << 20)) as z:
-            rows, st, sha = extract(z)
-        if len(rows) < 500000:
-            raise ValueError(f'FRS owners: only {len(rows)} rows')
-        with gzip.open(p + '.part', 'wt', encoding='utf-8', compresslevel=5) as f:
-            json.dump({'rows': rows, 'stats': st, 'sha256': sha, 'modified': src.modified}, f, separators=(',', ':'), ensure_ascii=False)
-        os.replace(p + '.part', p)
+        try:
+            src = Remote(FRS_URL)
+            with zipfile.ZipFile(io.BufferedReader(src, 16 << 20)) as z:
+                rows, st, sha = extract(z)
+            if len(rows) < 500000:
+                raise ValueError(f'FRS owners: only {len(rows)} rows')
+            with gzip.open(p + '.part', 'wt', encoding='utf-8', compresslevel=5) as f:
+                json.dump({'rows': rows, 'stats': st, 'sha256': sha, 'modified': src.modified}, f, separators=(',', ':'), ensure_ascii=False)
+            os.replace(p + '.part', p)
+        except Exception as e:                           # the last good copy, with its own date, beats no owners at all
+            if not os.path.exists(p) or time.time() - os.path.getmtime(p) > KEEP_DAYS * 86400:
+                raise
+            N.log('EPA owners: using the copy from', dt.date.fromtimestamp(os.path.getmtime(p)).isoformat(), 'because a new one could not be read:', repr(e))
     with gzip.open(p, 'rt', encoding='utf-8') as f:
         d = json.load(f)
     return d['rows'], d['stats'], {

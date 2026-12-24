@@ -28,6 +28,14 @@ jobs:
           python-version: '3.12'
       - name: Test publication rules
         run: python -m unittest discover -s collector -p 'test_*.py'
+      - name: Last good copies (EPA owners, OSHA), used only when a new one can't be read
+        uses: actions/cache@v4
+        with:
+          path: |
+            nat-cache/frs_owners.json.gz
+            nat-cache/osha_build.json.gz
+          key: lastgood-${{ github.run_id }}
+          restore-keys: lastgood-
       - name: Build the national layer
         run: python collector/national.py nat --cache nat-cache
       - name: OSHA inspections (left out this run if the Labor Department's files can't be read)

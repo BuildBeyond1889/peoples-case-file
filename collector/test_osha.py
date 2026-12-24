@@ -64,6 +64,21 @@ class Osha(unittest.TestCase):
         self.assertEqual((st['inspections'], st['no_inspection_made'], st['no_county'], counts, listed), (2, 1, 2, {}, {}))      # a ZIP in another state than OSHA's gives no county
         self.assertEqual({r[-2] for r in named}, {None})
 
+    def test_last_good_build(self):
+        import gzip
+        r = lambda n: [n if c == 'name' else 1 for c in O.ALL_COLS]
+        with tempfile.TemporaryDirectory() as t:
+            p, why = os.path.join(t, 'b.json.gz'), RuntimeError('down')
+            with self.assertRaises(RuntimeError):
+                O.last_good(p, why)
+            with gzip.open(p, 'wt', encoding='utf-8') as f:
+                json.dump({'cols': O.ALL_COLS, 'listed': {'21095': [r('Acme Inc')[:-2], r('Jane Doe')[:-2], r(None)[:-2]]}, 'named': [r('Acme Inc'), r('Jane Doe')], 'counts': {}, 'stats': {'a': 1}, 'sources': {}}, f)
+            listed, named, *_ = O.last_good(p, why)
+            self.assertEqual(([x[1] for x in listed['21095']], [x[1] for x in named]), (['Acme Inc', None, None], ['Acme Inc']))     # today's name rule applies
+            os.utime(p, (1, 1))
+            with self.assertRaises(RuntimeError):                  # too old: left out
+                O.last_good(p, why)
+
     def test_company_pages(self):
         row = lambda nr, name, st='KY', **k: dict(dict.fromkeys(O.ALL_COLS, 0), insp=nr, name=name, state=st, date='2024-01-01', type='H', **k)
         nodes = {'c-1': {'names': {'Acme Coal Co'}, 'states': {'KY'}}, 'o-1': {'names': {'Acme Coal Co'}, 'states': {'KY'}},

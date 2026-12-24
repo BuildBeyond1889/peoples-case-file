@@ -177,3 +177,5 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **County:** the county the ZIP area's Census centre lies in; 96% right on 538,000 EPA sites with a known county. 12,044 have none (company pages only).
 - **Company pages** (11,114 with inspections): same legal name in a state where the page has records, one company only. A store number (`INC #3102`) is ignored. Two samples of 25 all had the same legal name.
 - **Not done:** pages for employers only OSHA names; well-known names written without a legal form.
+
+**Last good copies:** the first OSHA build lost EPA's owner file to a short outage and published without it (15,000 name pages gone for a few hours). EPA owners and OSHA now fall back to their last good copy, up to 45 days old and shown with its own date.

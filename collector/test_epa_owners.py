@@ -113,5 +113,25 @@ class Cases(unittest.TestCase):
         self.assertEqual(got['c-1']['cases'][0]['parties'], ['Acme Oil Inc', 'Aaa Inc'])       # its own name first
 
 
+class LastGood(unittest.TestCase):
+    def test_owners_fall_back(self):
+        import gzip, json, os, tempfile, time
+        from unittest import mock
+        import epa_owners as E
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(E, 'Remote', side_effect=RuntimeError('down')):
+            with self.assertRaises(RuntimeError):
+                E.owners_download(t)
+            p = os.path.join(t, 'frs_owners.json.gz')
+            with gzip.open(p, 'wt', encoding='utf-8') as f:
+                json.dump({'rows': [['1', 'O', 'Acme Inc', 'X']], 'stats': {}, 'sha256': 'a', 'modified': 'b'}, f)
+            old = time.time() - 20 * 86400
+            os.utime(p, (old, old))
+            rows, _, src = E.owners_download(t)
+            self.assertEqual((len(rows), src['pulled'][:10]), (1, time.strftime('%Y-%m-%d', time.gmtime(old))))      # it says how old it is
+            os.utime(p, (1, 1))
+            with self.assertRaises(RuntimeError):
+                E.owners_download(t)
+
+
 if __name__ == '__main__':
     unittest.main()

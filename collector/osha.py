@@ -27,6 +27,7 @@ import epa_owners  # noqa: E402
 import privacy  # noqa: E402
 
 YEARS = 10
+KEEP_DAYS = 45      # how old the last good build may be when the files can't be read
 COLS = ['insp', 'name', 'city', 'date', 'type', 'by', 'naics', 'viol', 'serious', 'willful', 'repeat', 'open', 'contested', 'penalty', 'initial', 'closed', 'deaths']
 ALL_COLS = COLS + ['fips', 'state']
 FILES = ('osha_insp', 'osha_viol', 'osha_inj')
@@ -147,12 +148,13 @@ def build(paths, zips, cty, today=None):
     return dict(listed), named, counts, dict(st)
 
 
-def main(argv):
-    nat, cache = argv[1], argv[argv.index('--cache') + 1]
-    age, yr = float(os.environ.get('NAT_MAX_AGE_DAYS', 6)), int(N.TODAY[:4])
+def fresh(cache, age):
+    """Download and build. -> (listed, named, counts, stats, sources, raw file paths)"""
+    yr = int(N.TODAY[:4])
     paths, src = {}, {}
     for k in FILES:
         paths[k], src[k] = N.download(k, N.SOURCES[k][1], cache, age)
+    raw = list(paths.values())
     paths['gaz_zcta'], src['gaz_zcta'] = N.first_available('gaz_zcta', [yr, yr - 1, yr - 2], cache, 60)
     import coal_permits
     p_gaz, _ = N.first_available('gaz', [yr, yr - 1, yr - 2], cache, 60)
@@ -160,6 +162,40 @@ def main(argv):
     listed, named, counts, st = build(paths, zip_counties(paths['gaz_zcta'], coal_permits.county_areas(cache, [yr, yr - 1, yr - 2]), cty), cty)
     if st.get('inspections', 0) < 300000 or not st.get('violations') or not st.get('deaths'):
         raise RuntimeError(f'OSHA files look incomplete: {st}')
+    return listed, named, counts, st, src, raw
+
+
+def last_good(path, why):
+    """The last good build, if it isn't too old; every name goes through today's rule again."""
+    import time
+    if not os.path.exists(path) or time.time() - os.path.getmtime(path) > KEEP_DAYS * 86400:
+        raise why
+    N.log('OSHA: using the build from', dt.date.fromtimestamp(os.path.getmtime(path)).isoformat(), 'because the files could not be read:', repr(why))
+    with gzip.open(path, 'rt', encoding='utf-8') as fh:
+        d = json.load(fh)
+    if d['cols'] != ALL_COLS:
+        raise why
+    memo, i = {}, COLS.index('name')
+    for v in [d['named'], *d['listed'].values()]:
+        for r in v:
+            if r[i] and r[i] not in memo:
+                memo[r[i]] = epa_owners.company_name(r[i])
+            r[i] = memo.get(r[i])
+    return d['listed'], [r for r in d['named'] if r[i]], d['counts'], d['stats'], d['sources'], []
+
+
+def main(argv):
+    nat, cache = argv[1], argv[argv.index('--cache') + 1]
+    keep = os.path.join(cache, 'osha_build.json.gz')
+    try:
+        listed, named, counts, st, src, raw = fresh(cache, float(os.environ.get('NAT_MAX_AGE_DAYS', 6)))
+        with gzip.open(keep + '.part', 'wt', encoding='utf-8', compresslevel=4) as fh:
+            json.dump({'cols': ALL_COLS, 'listed': listed, 'named': named, 'counts': counts, 'stats': st, 'sources': src}, fh, separators=(',', ':'), ensure_ascii=False)
+        os.replace(keep + '.part', keep)
+    except Exception as e:
+        listed, named, counts, st, src, raw = last_good(keep, e)
+    with open(os.path.join(nat, 'counties.json'), encoding='utf-8') as fh:
+        cty = [r[0] for r in json.load(fh)['rows']]
     items, sup = privacy.load_suppressions(), {}
     size = 0
     for f in cty:
@@ -188,8 +224,8 @@ def main(argv):
                              'company or a government body. County estimated from the ZIP code. Deaths come from the accident file, which is far from complete for the last year or two.')
     N.write(os.path.join(nat, 'meta.json'), meta)
     if '--drop-raw' in argv:                             # 3.7 GB the rest of the run doesn't need
-        for k in FILES:
-            os.remove(paths[k])
+        for p in raw:
+            os.remove(p)
     N.log('OSHA:', st, f'{size / 1e6:.1f} MB')
 
 
