@@ -24,7 +24,7 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 PHONE = re.compile(r'(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 DROP_LIMIT = 0.10
-WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'))
+WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'))
 
 
 def strings(v):
@@ -58,7 +58,7 @@ def check(nat, prev_meta=None, today=None):
     keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit', 'land': 'case', 'own': 'frs', 'cases': 'case'}
     totals = {k: 0 for k in keys}
     names = Names()
-    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': [], 'land_names': [], 'epa_names': []}
+    hits = {'email': [], 'phone': [], 'future': [], 'coords': [], 'columns': [], 'permits': [], 'coal_names': [], 'land_names': [], 'epa_names': [], 'osha_place': []}
     files = 0
     for r in idx['rows']:
         p = os.path.join(nat, 'c', r[0] + '.json')
@@ -134,6 +134,27 @@ def check(nat, prev_meta=None, today=None):
             if EMAIL.search(v) or PHONE.search(v):
                 hits['email' if EMAIL.search(v) else 'phone'].append('search')
                 break
+    cols = meta['cols'].get('osha')
+    if cols:                          # OSHA inspections (collector/osha.py), one file per county that has any
+        n_os = 0
+        for fn in sorted(os.listdir(os.path.join(nat, 'os'))):
+            with open(os.path.join(nat, 'os', fn), encoding='utf-8') as fh:
+                for row in json.load(fh)['osha']:
+                    n_os += 1
+                    o = dict(zip(cols, row))
+                    if len(row) != len(cols):
+                        hits['columns'].append('os/' + fn)
+                    if o.get('name') and names.get(o['name'], 0) != o['name']:
+                        hits['epa_names'].append('os/' + fn)
+                    if re.search(r'\d', o.get('city') or ''):
+                        hits['osha_place'].append('os/' + fn)
+                    for v in strings(row):
+                        if EMAIL.search(v) or PHONE.search(v):
+                            hits['email' if EMAIL.search(v) else 'phone'].append('os/' + fn)
+                        elif DATE.match(v) and v > today:
+                            hits['future'].append('os/' + fn)
+        if n_os < 0.95 * meta['stats']['osha']['listed']:
+            probs.append(f"os/: {n_os} inspections, meta.json says {meta['stats']['osha']['listed']}")
     fam = os.path.join(nat, 'fam')
     if os.path.isdir(fam):            # company family pages (collector/families.py)
         for fn in sorted(os.listdir(fam)):
@@ -165,7 +186,7 @@ def check(nat, prev_meta=None, today=None):
             probs.append('eco/: the number of pages does not match meta.json')
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/')) else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/')) else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:

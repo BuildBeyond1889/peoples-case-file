@@ -30,6 +30,9 @@ jobs:
         run: python -m unittest discover -s collector -p 'test_*.py'
       - name: Build the national layer
         run: python collector/national.py nat --cache nat-cache
+      - name: OSHA inspections (left out this run if the Labor Department's files can't be read)
+        continue-on-error: true
+        run: python collector/osha.py nat --cache nat-cache --drop-raw
       - name: SEC company data (built on Lu's PC from EDGAR; sec-data branch)
         run: |
           if git fetch -q --depth=1 origin sec-data 2>/dev/null; then

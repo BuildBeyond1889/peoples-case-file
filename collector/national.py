@@ -43,10 +43,14 @@ SOURCES = {
     'npdes': ('EPA ICIS-NPDES permits (national water-discharge permits: status and dates)', 'https://echo.epa.gov/files/echodownloads/npdes_downloads.zip'),
     'cws_areas': ('EPA community water system service area boundaries (national)', 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/Water_System_Boundaries/FeatureServer/0/query'),
     'epa_cases': ('EPA enforcement cases (ICIS federal enforcement and compliance)', 'https://echo.epa.gov/files/echodownloads/case_downloads.zip'),
+    'osha_insp': ('OSHA inspections (Department of Labor open data)', 'https://data.dol.gov/data-catalog/OSHA/inspection/OSHA_inspection.zip'),
+    'osha_viol': ('OSHA violations and penalties (Department of Labor open data)', 'https://data.dol.gov/data-catalog/OSHA/violation/OSHA_violation.zip'),
+    'osha_inj': ('OSHA accident investigations: injuries and deaths (Department of Labor open data)', 'https://data.dol.gov/data-catalog/OSHA/accident_injury/OSHA_accident_injury.zip'),
+    'gaz_zcta': ('Census Gazetteer, ZIP code areas', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_zcta_national.zip'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
-WITHHELD_RAW = {'sdwa', 'epa_cases'}      # the case file names individuals in case titles and parties
+WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj'}      # the case file names individuals; OSHA's give employers' addresses and injured people's ages
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',

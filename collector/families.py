@@ -14,7 +14,7 @@ Only official IDs join records: MSHA IDs, and EPA's TRI-to-FRS link. No name gue
 TRI parent with the same name are not merged here; that is the engine's job, with its matching rules).
 People: MSHA controllers/operators who are individuals get no page and are never searchable (same rule as search.json).
 """
-import json, os, re, shutil, sys
+import gzip, json, os, re, shutil, sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -210,6 +210,38 @@ def epa_link(nodes, sites, cases, groups, rest=None):
     return dict(out)
 
 
+OSHA_MAX, OSHA_MAX_E = 200, 40
+STORE_NO = re.compile(r'[\s,]*#\s*\d+$')         # 'MENARDS INC #3102': the number is a store's, not part of the company's name
+
+
+def osha_link(rows, who, eco, words):
+    """{page key: [inspection, ...]}: the employer has the page's legal name (legal form kept) in a state where the page has records, and no
+    other company here does (tpc-match-1.0). who: epa_link's; a name none of those pages has goes to the page of the EPA name, by the same rule."""
+    out, memo = defaultdict(list), {}
+    for r in rows:
+        k = r['name'], r['state']
+        if k not in memo:
+            nm = STORE_NO.sub('', r['name'])
+            hit = who(nm, (r['state'],))
+            if not hit and (x := EC.legal(nm, (r['state'],), words)):
+                e = EC.key_of(x)
+                hit = {e} if e in eco and r['state'] in eco[e]['states'] else ()
+            memo[k] = sorted(hit)
+        for p in memo[k]:
+            out[p].append(r)
+    for v in out.values():            # what was cited first, then the clean ones, each newest first
+        v.sort(key=lambda r: (r['date'], r['insp']), reverse=True)
+        v.sort(key=lambda r: not (r['viol'] or r['deaths']))
+    return dict(out)
+
+
+def osha_block(v, most):
+    """Totals over every matched inspection, and the first ones as a table."""
+    c = list(v[0]) if v else []
+    return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v})},
+                **{k: sum(r[k] for r in v) for k in ('viol', 'serious', 'willful', 'repeat', 'open', 'penalty', 'deaths')})
+
+
 def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     meta = json.load(open(os.path.join(nat, 'meta.json'), encoding='utf-8'))
     cols = meta['cols']
@@ -362,6 +394,15 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     stats['land_pages'] = len(land)
     stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
     stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
+    osha, p_osha = {}, os.path.join(cache, 'osha_rows.json.gz')
+    if cols.get('osha') and os.path.exists(p_osha):
+        with gzip.open(p_osha, 'rt', encoding='utf-8') as fh:
+            o = json.load(fh)
+        osha = osha_link((dict(zip(o['cols'], x)) for x in o['rows']), rest['who'], eco, EC.county_words(idx.values()))
+        stats['osha_inspections'] = len({r['insp'] for v in osha.values() for r in v})
+        del o
+    stats['osha_pages'] = len(osha)
+    src_o = {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}
     # companies EPA's record names at the same site
     at, lead_of = defaultdict(list), lambda k: groups[k]['lead'] if k in groups else k
     for k, v in epa.items():
@@ -428,6 +469,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             if epa[key]['cases']:
                 obj['epa_cases'] = epa[key]['cases']
             obj['sources'] = dict(obj['sources'], **{k: v for k, v in meta['sources'].items() if k in ('frs_org', 'epa_cases', 'echo')})
+        if key in osha:
+            obj['osha'] = osha[key]
+            obj['sources'] = dict(obj['sources'], **src_o)
         near(key, obj)
         if sup:
             box = [obj]
@@ -444,6 +488,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['coal'] = dict(table(obj['coal'][:COAL_MAX]), total=len(obj['coal']), by=coal_by(obj['coal']))
         if obj.get('land'):
             obj['land'] = dict(table(obj['land'][:COAL_MAX]), total=len(obj['land']), by=coal_by(obj['land']))
+        if obj.get('osha'):
+            obj['osha'] = osha_block(obj['osha'], OSHA_MAX)
         if obj.get('epa_sites'):
             v = obj['epa_sites']
             obj['epa_sites'] = dict(table(v[:COAL_MAX]), total=len({s['frs'] for s in v}), rows_total=len(v), flagged=len({s['frs'] for s in v if s['level']}))
@@ -529,6 +575,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['corporate'] = c
             obj['sources'] = dict(src_e, **{x: v for x, v in meta['sources'].items() if x.startswith('gleif_') or x == 'sec_ex'})
         obj.update(epa_sites=p['sites'], epa_cases=p['cases'])
+        if k in osha:
+            obj['osha'] = osha[k]
+            obj['sources'] = dict(obj['sources'], **src_o)
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -538,6 +587,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                 continue
         v, cs = obj['epa_sites'], obj['epa_cases']
         obj['totals'] = EC.totals({'sites': v, 'cases': cs})
+        if obj.get('osha'):
+            obj['osha'] = osha_block(obj['osha'], OSHA_MAX_E)
         one = [c for c in cs if len(c['parties']) == 1 and not c['others']]
         obj['epa_sites'] = dict(table(v[:EC.SITE_MAX]), total=len(v), rows_total=len(v), flagged=obj['totals']['flagged'])
         obj['epa_cases'] = dict(table(cs[:COAL_MAX]), total=len(cs), alone=len(one), federal_alone=sum(c['federal'] or 0 for c in one))
@@ -603,7 +654,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None, pairs)
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
-    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'],
+    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'], 'with_osha': stats['osha_pages'], 'osha_inspections_on_pages': stats['osha_inspections'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],
                         'parents': stats['p'], 'epa_names': stats['e'], 'epa_names_multi_state': sum(1 for d in done.values() if len(d['totals']['states']) > 1),
                         'epa_names_with_lei_or_sec': sum(1 for k in done if k in corp), 'beside': sum(1 for a, b in pairs if a < b), 'county_names_linked': stats['named_links'], 'built': meta['built'],
