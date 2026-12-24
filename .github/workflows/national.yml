@@ -28,13 +28,14 @@ jobs:
           python-version: '3.12'
       - name: Test publication rules
         run: python -m unittest discover -s collector -p 'test_*.py'
-      - name: Last good copies (EPA owners, OSHA, wage cases), used only when a new one can't be read
+      - name: Last good copies (EPA owners, OSHA, wage cases, nursing homes), used only when a new one can't be read
         uses: actions/cache@v4
         with:
           path: |
             nat-cache/frs_owners.json.gz
             nat-cache/osha_build.json.gz
             nat-cache/wage_build.json.gz
+            nat-cache/care_build.json.gz
           key: lastgood-${{ github.run_id }}
           restore-keys: lastgood-
       - name: Build the national layer
@@ -45,6 +46,9 @@ jobs:
       - name: Wage and hour cases (left out this run if the Labor Department's file can't be read)
         continue-on-error: true
         run: python collector/wage.py nat --cache nat-cache --drop-raw
+      - name: Nursing homes (left out this run if Medicare's files can't be read)
+        continue-on-error: true
+        run: python collector/homes.py nat --cache nat-cache --drop-raw
       - name: SEC company data (built on Lu's PC from EDGAR; sec-data branch)
         run: |
           if git fetch -q --depth=1 origin sec-data 2>/dev/null; then

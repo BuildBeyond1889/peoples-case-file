@@ -196,3 +196,13 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **Names:** legal name by `epa_owners.company_name` (16,090 withheld); a trade name only by the same rule, never used for matching. No street address or ZIP code is kept.
 - **Pages:** same rule as OSHA. 1,576 existing pages have cases (2,547); the other 92,966 named cases are on employer pages, now 313,318 (`w-`), which hold both kinds of record. County lists are in `nat/wh/<FIPS>.json`.
 - We say "wage and hour case", not "wage theft": the file records violations and agreed back pay, not intent.
+
+## Nursing homes (2026-12-24)
+
+- **Source:** Medicare's Provider Data Catalog (data.cms.gov, no key), four files looked up fresh each run because their addresses change monthly: provider information, ownership, penalties, health citations. `collector/homes.py`, a step of its own after wage cases in national.yml, with the same 45-day last good copy.
+- **Terms:** the catalogue marks the files "accessRights: public" and gives no licence and no restrictions. CMS's old web-policy pages return 404, so there is no explicit reuse statement on record; we rely on these being federal government records. No Medicare logo is used.
+- **What's in it:** 14,681 active homes (2 without a county, left out of the county lists), 1.25 million residents. Fines are everything in the file (three years, $440 million). Citations are the last three years by survey date: 10,777 actual harm (G to I), 7,471 immediate jeopardy (J to L); 217 of those levels still in dispute are left out.
+- **Checked:** citations, fines and ratings recounted per home from the raw files with separate code, 0 of 14,679 differ; fines also match Medicare's own total for each home.
+- **People:** 181,413 of 253,822 owner rows are individuals (47,035 names). They are counted per home, never named; none is written to any published file. Organizations must pass `epa_owners.company_name`, which also leaves out family trusts. Chain names are left out when they share two words with a listed individual or aren't plainly a business's.
+- **Roles:** the file lists far more than owners. L (legal name), D, I, P, M and T are a stake; C (officer or director), S (lender) and A (additional disclosable party: landlords, accountants, suppliers) are not, and a company page never adds up the fines of homes where it has only those.
+- **Pages:** same matching rule as OSHA and wage cases. County lists are in `nat/nh/<FIPS>.json`.

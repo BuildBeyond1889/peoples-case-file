@@ -171,7 +171,7 @@ def fresh(cache, age):
     return listed, named, counts, st, src, raw
 
 
-def last_good(path, why, all_cols=None):
+def last_good(path, why, all_cols=None, cols=None):
     """The last good build, if it isn't too old; every name goes through today's rule again."""
     import time
     if not os.path.exists(path) or time.time() - os.path.getmtime(path) > KEEP_DAYS * 86400:
@@ -182,17 +182,23 @@ def last_good(path, why, all_cols=None):
         d = json.load(fh)
     if d['cols'] != all_cols:
         raise why
-    memo, i, more = {}, all_cols.index('name'), [all_cols.index('trade')] if 'trade' in all_cols else []
-    for v in [d['named'], *d['listed'].values()]:
+    memo, i = {}, all_cols.index('name')
+
+    def rule(x):
+        if x and x not in memo:
+            memo[x] = epa_owners.company_name(x)
+        return memo.get(x)
+    for c, v in [(all_cols, d['named'])] + [(cols or all_cols, x) for x in d['listed'].values()]:
+        at, own = [c.index(k) for k in ('name', 'trade') if k in c], c.index('owners') if 'owners' in c else None
         for r in v:
-            for j in [i, *more]:
-                if r[j] and r[j] not in memo:
-                    memo[r[j]] = epa_owners.company_name(r[j])
-                r[j] = memo.get(r[j])
+            for j in at:
+                r[j] = rule(r[j])
+            if own is not None:
+                r[own] = [o for o in r[own] if rule(o[0]) == o[0]]
     return d['listed'], [r for r in d['named'] if r[i]], d['counts'], d['stats'], d['sources'], []
 
 
-def fresh_or_last(fresh_, cache, sect, all_cols):
+def fresh_or_last(fresh_, cache, sect, all_cols, cols=None):
     """A new build, kept for a day the files can't be read; or the last good one."""
     keep = os.path.join(cache, sect + '_build.json.gz')
     try:
@@ -202,7 +208,7 @@ def fresh_or_last(fresh_, cache, sect, all_cols):
         os.replace(keep + '.part', keep)
         return listed, named, counts, st, src, raw
     except Exception as e:
-        return last_good(keep, e, all_cols)
+        return last_good(keep, e, all_cols, cols)
 
 
 def publish(nat, cache, sect, sub, listed, named, counts, cols, all_cols, none, src, st, rule):
