@@ -212,10 +212,21 @@ def epa_link(nodes, sites, cases, groups, rest=None):
 
 
 OSHA_MAX, OSHA_MAX_E = 200, 40
+# the Labor Department's two files: each row's number and date, and what is added up on a page
+LABOR = {'osha': ('insp', 'date', ('viol', 'serious', 'willful', 'repeat', 'open', 'penalty', 'deaths')),
+         'wage': ('case', 'end', ('viol', 'workers', 'back', 'penalty', 'minors'))}
 STORE_NO = re.compile(r'[\s,]*#\s*\d+$')         # 'MENARDS INC #3102': the number is a store's, not part of the company's name
 
 
-def osha_link(rows, who, eco, words, rest=None):
+def labor_sort(v, sect):
+    """What was cited first, then the clean ones, each newest first."""
+    i, d, _ = LABOR[sect]
+    v.sort(key=lambda r: (r[d], r[i]), reverse=True)
+    v.sort(key=lambda r: not (r['viol'] or r.get('deaths')))
+    return v
+
+
+def osha_link(rows, who, eco, words, rest=None, sect='osha'):
     """{page key: [inspection, ...]}: the employer has the page's legal name (legal form kept) in a state where the page has records, and no
     other company here does (tpc-match-1.0). who: epa_link's; a name none of those pages has goes to the page of the EPA name, by the same rule.
     rest, if given, collects what is left: 'rows': [(legal key, name, inspection)], and 'at': {(name, state): legal key or page keys}."""
@@ -236,17 +247,16 @@ def osha_link(rows, who, eco, words, rest=None):
             rest['rows'].append((x, nm, r))
     if rest is not None:
         rest['at'] = {k: hit or x for k, (hit, x, _) in memo.items()}
-    for v in out.values():            # what was cited first, then the clean ones, each newest first
-        v.sort(key=lambda r: (r['date'], r['insp']), reverse=True)
-        v.sort(key=lambda r: not (r['viol'] or r['deaths']))
+    for v in out.values():
+        labor_sort(v, sect)
     return dict(out)
 
 
-def osha_block(v, most):
-    """Totals over every matched inspection, and the first ones as a table."""
+def osha_block(v, most, sect='osha'):
+    """Totals over every matched inspection (or wage case), and the first ones as a table."""
     c = list(v[0]) if v else []
     return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v})},
-                **{k: sum(r[k] for r in v) for k in ('viol', 'serious', 'willful', 'repeat', 'open', 'penalty', 'deaths')})
+                **{k: sum(r[k] for r in v) for k in LABOR[sect][2]})
 
 
 def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
@@ -402,23 +412,26 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     stats['land_pages'] = len(land)
     stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
     stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
-    osha, only, left, p_osha = {}, {}, {'rows': [], 'at': {}}, os.path.join(cache, 'osha_rows.json.gz')
-    if cols.get('osha') and os.path.exists(p_osha):
-        with gzip.open(p_osha, 'rt', encoding='utf-8') as fh:
-            o = json.load(fh)
-        osha = osha_link((dict(zip(o['cols'], x)) for x in o['rows']), rest['who'], eco, EC.county_words(idx.values()), left)
-        only = OC.gather(left.pop('rows'))          # employers no page here covers
-        stats['osha_inspections'] = len({r['insp'] for v in osha.values() for r in v})
-        ocols = o['cols']
-        del o
+    labor, left, lcols, only = {}, {}, {}, {}
+    for sect in LABOR:
+        labor[sect], left[sect], p = {}, {'rows': [], 'at': {}}, os.path.join(cache, sect + '_rows.json.gz')
+        if cols.get(sect) and os.path.exists(p):
+            with gzip.open(p, 'rt', encoding='utf-8') as fh:
+                o = json.load(fh)
+            labor[sect] = osha_link((dict(zip(o['cols'], x)) for x in o['rows']), rest['who'], eco, EC.county_words(idx.values()), left[sect], sect)
+            stats[sect + '_rows'] = len({r[LABOR[sect][0]] for v in labor[sect].values() for r in v})
+            lcols[sect] = o['cols']
+            del o
+        stats[sect + '_pages'] = len(labor[sect])
+    if lcols:
+        only = OC.gather(left['osha'].pop('rows'), left['wage'].pop('rows'))          # employers no page here covers
         for k, p in only.items():
             names[k] = p['name']
             e = EC.key_of(p['legal'])
             p['same'] = sorted(by_legal.get(p['legal'], ())) + [e] * (e in eco)
             for t in p['same']:
                 wtwins[t].append(k)
-    stats['osha_pages'] = len(osha)
-    src_o = {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}
+    src_l = {'osha': {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}, 'wage': {k: v for k, v in meta['sources'].items() if k == 'whd'}}
     # companies EPA's record names at the same site
     at, lead_of = defaultdict(list), lambda k: groups[k]['lead'] if k in groups else k
     for k, v in epa.items():
@@ -446,7 +459,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['beside_total'] = len(v)
         same = only[key]['same'] if key in only else (eco[key]['same'] if key in eco else twins.get(key, [])) + wtwins.get(key, [])
         if same:
-            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['rows']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
+            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
 
     def write(key, obj):
         """Apply privacy suppressions (file 'family.json', and the county rules, since these rows come from the same
@@ -485,9 +498,10 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             if epa[key]['cases']:
                 obj['epa_cases'] = epa[key]['cases']
             obj['sources'] = dict(obj['sources'], **{k: v for k, v in meta['sources'].items() if k in ('frs_org', 'epa_cases', 'echo')})
-        if key in osha:
-            obj['osha'] = osha[key]
-            obj['sources'] = dict(obj['sources'], **src_o)
+        for sect in LABOR:
+            if key in labor[sect]:
+                obj[sect] = labor[sect][key]
+                obj['sources'] = dict(obj['sources'], **src_l[sect])
         near(key, obj)
         if sup:
             box = [obj]
@@ -504,8 +518,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['coal'] = dict(table(obj['coal'][:COAL_MAX]), total=len(obj['coal']), by=coal_by(obj['coal']))
         if obj.get('land'):
             obj['land'] = dict(table(obj['land'][:COAL_MAX]), total=len(obj['land']), by=coal_by(obj['land']))
-        if obj.get('osha'):
-            obj['osha'] = osha_block(obj['osha'], OSHA_MAX)
+        for sect in LABOR:
+            if obj.get(sect):
+                obj[sect] = osha_block(obj[sect], OSHA_MAX, sect)
         if obj.get('epa_sites'):
             v = obj['epa_sites']
             obj['epa_sites'] = dict(table(v[:COAL_MAX]), total=len({s['frs'] for s in v}), rows_total=len(v), flagged=len({s['frs'] for s in v if s['level']}))
@@ -591,9 +606,10 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['corporate'] = c
             obj['sources'] = dict(src_e, **{x: v for x, v in meta['sources'].items() if x.startswith('gleif_') or x == 'sec_ex'})
         obj.update(epa_sites=p['sites'], epa_cases=p['cases'])
-        if k in osha:
-            obj['osha'] = osha[k]
-            obj['sources'] = dict(obj['sources'], **src_o)
+        for sect in LABOR:
+            if k in labor[sect]:
+                obj[sect] = labor[sect][k]
+                obj['sources'] = dict(obj['sources'], **src_l[sect])
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
@@ -603,8 +619,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                 continue
         v, cs = obj['epa_sites'], obj['epa_cases']
         obj['totals'] = EC.totals({'sites': v, 'cases': cs})
-        if obj.get('osha'):
-            obj['osha'] = osha_block(obj['osha'], OSHA_MAX_E)
+        for sect in LABOR:
+            if obj.get(sect):
+                obj[sect] = osha_block(obj[sect], OSHA_MAX_E, sect)
         one = [c for c in cs if len(c['parties']) == 1 and not c['others']]
         obj['epa_sites'] = dict(table(v[:EC.SITE_MAX]), total=len(v), rows_total=len(v), flagged=obj['totals']['flagged'])
         obj['epa_cases'] = dict(table(cs[:COAL_MAX]), total=len(cs), alone=len(one), federal_alone=sum(c['federal'] or 0 for c in one))
@@ -619,27 +636,35 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                                                                              for k, d in sorted(done.items())]}, fh, separators=(',', ':'), ensure_ascii=False)
     wdone = {}
     for k, p in only.items():
-        obj = {'kind': 'osha', 'id': k[2:], 'name': p['name'], 'also': p['names'], 'as_of': meta['built'], 'sources': dict.fromkeys(src_o, 1)}
+        obj = {'kind': 'employer', 'id': k[2:], 'name': p['name'], 'also': p['names'], 'as_of': meta['built'], 'sources': {x: 1 for t in LABOR if p[t] for x in src_l[t]}}
         near(k, obj)
-        obj['osha'] = sorted(p['rows'], key=lambda r: (r['date'], r['insp']), reverse=True)
-        obj['osha'].sort(key=lambda r: not (r['viol'] or r['deaths']))
+        for sect in LABOR:
+            if p[sect]:
+                obj[sect] = labor_sort(p[sect], sect)
         if sup:
             box = [obj]
             for fname in ('county.json', 'family.json'):
                 for sid, c in privacy.apply_suppressions(box, fname, sup).items():
                     stats['sup:' + sid] += c
-            if not box or not obj['osha']:
+            if not box or not any(obj.get(t) for t in LABOR):
                 continue
-        obj['totals'] = {'states': sorted({r['state'] for r in obj['osha']}), 'by_state': Counter(r['state'] for r in obj['osha']).most_common()}
-        obj['osha'] = osha_block(obj['osha'], OC.ROWS_MAX)
-        del obj['osha']['cols']                        # the same for every page: kept once per bundle
+        obj['totals'] = {'states': sorted({r['state'] for t in LABOR for r in obj.get(t) or []})}
+        for sect in LABOR:
+            if obj.get(sect):
+                obj['totals'][sect] = Counter(r['state'] for r in obj[sect]).most_common()
+                obj[sect] = osha_block(obj[sect], OC.ROWS_MAX, sect)
+                del obj[sect]['cols']                  # the same for every page: kept once per bundle
+            else:
+                obj.pop(sect, None)
         wdone[k] = obj
-    OC.save(nat, wdone, ocols if only else [])
-    if only:
-        w_of, lead1 = {p['legal']: k for k, p in only.items()}, lambda v: w_of.get(v) if isinstance(v, str) else lead_of(v[0]) if v else None
-        stats['osha_named_links'] = OC.mark(nat, cols['osha'], lambda nm, st: lead1(left['at'].get((nm, st))), keys | set(wdone))
+    OC.save(nat, wdone, lcols)
+    w_of = {p['legal']: k for k, p in only.items()}
+    for sect, sub in (('osha', 'os'), ('wage', 'wh')):
+        if sect in lcols:
+            at = left[sect]['at']
+            stats[sect + '_named_links'] = OC.mark(nat, sub, sect, cols[sect], lambda nm, st: (lambda v: w_of.get(v) if isinstance(v, str) else lead_of(v[0]) if v else None)(at.get((nm, st))), keys | set(wdone))
+        stats['w_' + sect] = sum(d[sect]['total'] for d in wdone.values() if sect in d)
     stats['w'], stats['w_multi'] = len(wdone), sum(1 for d in wdone.values() if len(d['totals']['states']) > 1)
-    stats['w_rows'] = sum(d['osha']['total'] for d in wdone.values())
     words = EC.county_words(idx.values())
     memo = {}
 
@@ -693,8 +718,9 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     lk = links.build(pages, {k: g['lead'] for k, g in groups.items()}, hist, op_hist, scrub if sup else None, pairs)
     with open(os.path.join(nat, 'links.json'), 'w', encoding='utf-8') as fh:
         json.dump(lk, fh, separators=(',', ':'), ensure_ascii=False)
-    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'], 'with_osha': stats['osha_pages'], 'osha_inspections_on_pages': stats['osha_inspections'],
-                        'osha_names': stats['w'], 'osha_names_multi_state': stats['w_multi'], 'osha_name_inspections': stats['w_rows'], 'osha_county_names_linked': stats['osha_named_links'],
+    meta['families'] = {'controllers': stats['c'], 'operators': stats['o'], 'operators_one_mine': stats['o_single'], 'with_coal_permits': stats['coal_pages'], 'with_land_cases': stats['land_pages'], 'with_osha': stats['osha_pages'], 'osha_inspections_on_pages': stats['osha_rows'],
+                        'with_wage': stats['wage_pages'], 'wage_cases_on_pages': stats['wage_rows'], 'employer_wage_cases': stats['w_wage'], 'wage_county_names_linked': stats['wage_named_links'],
+                        'employer_names': stats['w'], 'employer_names_multi_state': stats['w_multi'], 'employer_inspections': stats['w_osha'], 'osha_county_names_linked': stats['osha_named_links'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],
                         'parents': stats['p'], 'epa_names': stats['e'], 'epa_names_multi_state': sum(1 for d in done.values() if len(d['totals']['states']) > 1),
                         'epa_names_with_lei_or_sec': sum(1 for k in done if k in corp), 'beside': sum(1 for a, b in pairs if a < b), 'county_names_linked': stats['named_links'], 'built': meta['built'],

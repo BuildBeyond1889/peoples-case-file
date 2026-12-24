@@ -1,12 +1,13 @@
-"""Pages and search entries for employers that no other page here covers, from OSHA's records (nat/wp/, nat/ws/).
+"""Pages and search entries for employers that no other page here covers, from the Labor Department's records: OSHA inspections
+and wage and hour cases (nat/wp/, nat/ws/).
 
-OSHA gives employers no company ID, only a name. So a page is one exact legal name (legal form kept), and says that the same
-name in two states can be two companies. Inspections already on another company's page (families.osha_link) are not repeated;
+Those files give employers no company ID, only a name. So a page is one exact legal name (legal form kept), and says that the same
+name in two states can be two companies. Records already on another company's page (families.osha_link) are not repeated;
 what is left under the same name gets a page here and a "same name, not joined" link both ways. Names without a legal form,
 governments and anything that could be an individual's get none (epa_companies.legal, the rule the EPA name pages use).
 
-  <nat>/wp/<bundle>.json   {'cols': [...], 'pages': {key: page}}
-  <nat>/ws/<bucket>.json   {'con': [[id, name, inspections, with violations, 'KY OH'], ...]}: every name with a word that starts so
+  <nat>/wp/<bundle>.json   {'cols': {'osha': [...], 'wage': [...]}, 'pages': {key: page}}
+  <nat>/ws/<bucket>.json   {'con': [[id, name, inspections, with violations, 'KY OH', wage cases, back wages], ...]}: every name with a word that starts so
   <nat>/ws/index.json      {'con': how many names}, so the browser opens only the smallest list that can answer a search
 """
 import hashlib
@@ -22,15 +23,16 @@ import epa_owners
 ROWS_MAX = 100
 
 
-def gather(rows):
-    """rows: [(legal key, name without a store number, inspection), ...]. -> {page key: {'legal', 'name', 'names', 'states', 'rows'}}"""
+def gather(osha, wage=()):
+    """osha, wage: [(legal key, name without a store number, row), ...]. -> {page key: {'legal', 'name', 'names', 'states', 'osha', 'wage'}}"""
     by = defaultdict(list)
-    for k, nm, r in rows:
-        by[k].append((nm, r))
+    for t, rows in (('osha', osha), ('wage', wage)):
+        for k, nm, r in rows:
+            by[k].append((nm, r, t))
     ids = Counter(EC.key_of(k) for k in by)
     out = {}
     for k in sorted(by):
-        n = Counter(nm for nm, _ in by[k])
+        n = Counter(nm for nm, _, _ in by[k])
         ok = [x for x in n if epa_owners.company_name(x) == x and EC.legal(x, ()) == k]      # a name the publication check accepts
         if not ok:
             continue
@@ -40,7 +42,8 @@ def gather(rows):
         i = EC.key_of(k)[2:]
         if ids['e-' + i] > 1:                              # two legal names that would share an address
             i += '-' + hashlib.sha256(k.encode()).hexdigest()[:6]
-        out['w-' + i] = {'legal': k, 'name': name, 'names': sorted(also.values())[:20], 'states': {r['state'] for _, r in by[k]}, 'rows': [r for _, r in by[k]]}
+        out['w-' + i] = {'legal': k, 'name': name, 'names': sorted(also.values())[:20], 'states': {r['state'] for _, r, _ in by[k]},
+                         **{t: [r for _, r, x in by[k] if x == t] for t in ('osha', 'wage')}}
     return out
 
 
@@ -75,7 +78,8 @@ def save(nat, pages, cols):
     for k in sorted(pages):
         d = pages[k]
         by[EC.bundle(k)][k] = d
-        row = [k[2:], d['name'], d['osha']['total'], d['osha']['cited'], ' '.join(d['totals']['states'])]
+        o, w = d.get('osha') or {}, d.get('wage') or {}
+        row = [k[2:], d['name'], o.get('total', 0), o.get('cited', 0), ' '.join(d['totals']['states']), w.get('total', 0), w.get('back', 0)]
         for s in sorted(starts(d['name'])):
             find[s].append(row)
     box = defaultdict(dict)
@@ -90,16 +94,16 @@ def save(nat, pages, cols):
                 json.dump(v, f, separators=(',', ':'), ensure_ascii=False)
 
 
-def mark(nat, cols, page_of, keys):
-    """Give each county's inspection list the page of every employer it names: 'pages': {name: page key}."""
-    n, d, i = 0, os.path.join(nat, 'os'), cols.index('name')
+def mark(nat, sub, sect, cols, page_of, keys):
+    """Give each county's inspection (or wage case) list the page of every employer it names: 'pages': {name: page key}."""
+    n, d, i = 0, os.path.join(nat, sub), cols.index('name')
     with open(os.path.join(nat, 'counties.json'), encoding='utf-8') as fh:
         st = {r[0]: r[2] for r in json.load(fh)['rows']}
     for f in sorted(os.listdir(d)):
         p = os.path.join(d, f)
         with open(p, encoding='utf-8') as fh:
             c = json.load(fh)
-        c['pages'] = {x: k for x in sorted({r[i] for r in c['osha'] if r[i]}) for k in [page_of(x, st[c['fips']])] if k in keys}
+        c['pages'] = {x: k for x in sorted({r[i] for r in c[sect] if r[i]}) for k in [page_of(x, st[c['fips']])] if k in keys}
         n += len(c['pages'])
         with open(p, 'w', encoding='utf-8') as fh:
             json.dump(c, fh, separators=(',', ':'), ensure_ascii=False)

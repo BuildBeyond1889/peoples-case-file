@@ -17,7 +17,7 @@ class OshaCompanies(unittest.TestCase):
                                   row(8, 'Solo Inc'), row(9, 'City of Harlan')], rest['who'], eco, set(), left)
         self.assertEqual({k: [r['insp'] for r in v] for k, v in got.items()}, {'c-1': [1], 'e-beta-inc': [4]})
         only = OC.gather(left['rows'])
-        self.assertEqual({k: sorted(r['insp'] for r in p['rows']) for k, p in only.items()},
+        self.assertEqual({k: sorted(r['insp'] for r in p['osha']) for k, p in only.items()},
                          {'w-acme-coal-co': [2], 'w-twin-inc': [3], 'w-beta-inc': [5], 'w-solo-llc': [6, 7], 'w-solo-inc': [8]})      # LLC and Inc stay apart; a government gets none
         self.assertEqual(only['w-solo-llc']['states'], {'KY', 'OH'})
         self.assertEqual((left['at']['Acme Coal Co', 'KY'], left['at']['SOLO, LLC #12', 'OH'], left['at']['City of Harlan', 'KY']), (['c-1'], only['w-solo-llc']['legal'], None))
@@ -39,16 +39,18 @@ class OshaCompanies(unittest.TestCase):
         page = lambda nm, st: {'name': nm, 'osha': {'total': 3, 'cited': 1}, 'totals': {'states': st}}
         rd = lambda *p: json.load(open(os.path.join(*p), encoding='utf-8'))
         with tempfile.TemporaryDirectory() as t:
-            OC.save(t, {'w-dollar-barn-llc': page('Dollar Barn LLC', ['KY', 'OH']), 'w-red-barn-inc': page('Red Barn Inc', ['KY'])}, ['insp'])
-            self.assertEqual(rd(t, 'ws', 'index.json'), {'bar': 2, 'dol': 1, 'red': 1})
-            self.assertEqual(rd(t, 'ws', f"{EC.bundle('dol')}.json")['dol'], [['dollar-barn-llc', 'Dollar Barn LLC', 3, 1, 'KY OH']])
+            OC.save(t, {'w-dollar-barn-llc': page('Dollar Barn LLC', ['KY', 'OH']), 'w-red-barn-inc': page('Red Barn Inc', ['KY']),
+                        'w-general-window-inc': {'name': 'General Window Inc', 'wage': {'total': 2, 'back': 900}, 'totals': {'states': ['TN']}}}, {'osha': ['insp']})
+            self.assertEqual(rd(t, 'ws', f"{EC.bundle('win')}.json")['win'], [['general-window-inc', 'General Window Inc', 0, 0, 'TN', 2, 900]])
+            self.assertEqual(rd(t, 'ws', 'index.json'), {'bar': 2, 'dol': 1, 'red': 1, 'gen': 1, 'win': 1})
+            self.assertEqual(rd(t, 'ws', f"{EC.bundle('dol')}.json")['dol'], [['dollar-barn-llc', 'Dollar Barn LLC', 3, 1, 'KY OH', 0, 0]])
             self.assertEqual(rd(t, 'wp', f"{EC.bundle('w-red-barn-inc')}.json")['pages']['w-red-barn-inc']['name'], 'Red Barn Inc')
             os.makedirs(os.path.join(t, 'os'))
             json.dump({'rows': [['21095', 'Harlan County', 'KY']]}, open(os.path.join(t, 'counties.json'), 'w'))
             json.dump({'fips': '21095', 'osha': [[1, 'Red Barn Inc'], [2, None], [3, 'Nobody Inc']]}, open(os.path.join(t, 'os', '21095.json'), 'w'))
-            self.assertEqual(OC.mark(t, ['insp', 'name'], lambda nm, st: 'w-red-barn-inc' if nm[0] == 'R' and st == 'KY' else 'w-gone', {'w-red-barn-inc'}), 1)
+            self.assertEqual(OC.mark(t, 'os', 'osha', ['insp', 'name'], lambda nm, st: 'w-red-barn-inc' if nm[0] == 'R' and st == 'KY' else 'w-gone', {'w-red-barn-inc'}), 1)
             self.assertEqual(rd(t, 'os', '21095.json')['pages'], {'Red Barn Inc': 'w-red-barn-inc'})
-            OC.save(t, {}, [])
+            OC.save(t, {}, {})
             self.assertFalse(os.path.exists(os.path.join(t, 'wp')))
 
 

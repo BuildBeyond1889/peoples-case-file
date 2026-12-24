@@ -25,7 +25,7 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 PHONE = re.compile(r'(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 DROP_LIMIT = 0.10
-WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'))
+WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'), ('wage', 'cases'))
 
 
 def strings(v):
@@ -135,27 +135,30 @@ def check(nat, prev_meta=None, today=None):
             if EMAIL.search(v) or PHONE.search(v):
                 hits['email' if EMAIL.search(v) else 'phone'].append('search')
                 break
-    cols = meta['cols'].get('osha')
-    if cols:                          # OSHA inspections (collector/osha.py), one file per county that has any
+    for sect, sub in (('osha', 'os'), ('wage', 'wh')):       # OSHA inspections and wage cases (collector/osha.py, wage.py), one file per county that has any
+        cols = meta['cols'].get(sect)
+        if not cols:
+            continue
         n_os = 0
-        for fn in sorted(os.listdir(os.path.join(nat, 'os'))):
-            with open(os.path.join(nat, 'os', fn), encoding='utf-8') as fh:
-                for row in json.load(fh)['osha']:
+        for fn in sorted(os.listdir(os.path.join(nat, sub))):
+            at = f'{sub}/{fn}'
+            with open(os.path.join(nat, sub, fn), encoding='utf-8') as fh:
+                for row in json.load(fh)[sect]:
                     n_os += 1
                     o = dict(zip(cols, row))
                     if len(row) != len(cols):
-                        hits['columns'].append('os/' + fn)
-                    if o.get('name') and names.get(o['name'], 0) != o['name']:
-                        hits['epa_names'].append('os/' + fn)
+                        hits['columns'].append(at)
+                    if any(o.get(k) and names.get(o[k], 0) != o[k] for k in ('name', 'trade')):
+                        hits['epa_names'].append(at)
                     if re.search(r'\d', o.get('city') or ''):
-                        hits['osha_place'].append('os/' + fn)
+                        hits['osha_place'].append(at)
                     for v in strings(row):
                         if EMAIL.search(v) or PHONE.search(v):
-                            hits['email' if EMAIL.search(v) else 'phone'].append('os/' + fn)
+                            hits['email' if EMAIL.search(v) else 'phone'].append(at)
                         elif DATE.match(v) and v > today:
-                            hits['future'].append('os/' + fn)
-        if n_os < 0.95 * meta['stats']['osha']['listed']:
-            probs.append(f"os/: {n_os} inspections, meta.json says {meta['stats']['osha']['listed']}")
+                            hits['future'].append(at)
+        if n_os < 0.95 * meta['stats'][sect]['listed']:
+            probs.append(f"{sub}/: {n_os} rows, meta.json says {meta['stats'][sect]['listed']}")
     fam = os.path.join(nat, 'fam')
     if os.path.isdir(fam):            # company family pages (collector/families.py)
         for fn in sorted(os.listdir(fam)):
@@ -196,7 +199,7 @@ def check(nat, prev_meta=None, today=None):
                     probs.append(f'wp/{fn}: a page in the wrong bundle')
                 if any(names.get(x, 0) != x or not epa_companies.legal(x, ()) for x in [d['name'], *d['also']]):
                     hits['epa_names'].append('wp/' + fn)
-                if any(len(r) != len(w['cols']) for r in d['osha']['rows']):
+                if any(len(r) != len(w['cols'][t]) for t in ('osha', 'wage') if t in d for r in d[t]['rows']) or not (d.get('osha') or d.get('wage')):
                     hits['columns'].append('wp/' + fn)
                 for v in strings(d):
                     if EMAIL.search(v) or PHONE.search(v):
@@ -213,11 +216,11 @@ def check(nat, prev_meta=None, today=None):
                             probs.append(f'ws/{fn}: a search list that does not match the index')
         if found != listed or count:
             probs.append('ws/: the search lists do not match the pages in wp/')
-    if len(listed) != (meta.get('families') or {}).get('osha_names', 0):
+    if len(listed) != (meta.get('families') or {}).get('employer_names', 0):
         probs.append('wp/: the number of pages does not match meta.json')
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wp/')) else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wh/', 'wp/')) else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:

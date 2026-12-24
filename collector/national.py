@@ -46,11 +46,12 @@ SOURCES = {
     'osha_insp': ('OSHA inspections (Department of Labor open data)', 'https://data.dol.gov/data-catalog/OSHA/inspection/OSHA_inspection.zip'),
     'osha_viol': ('OSHA violations and penalties (Department of Labor open data)', 'https://data.dol.gov/data-catalog/OSHA/violation/OSHA_violation.zip'),
     'osha_inj': ('OSHA accident investigations: injuries and deaths (Department of Labor open data)', 'https://data.dol.gov/data-catalog/OSHA/accident_injury/OSHA_accident_injury.zip'),
+    'whd': ('Wage and hour cases (Department of Labor open data)', 'https://data.dol.gov/data-catalog/WHD/enforcement/WHD_enforcement.zip'),
     'gaz_zcta': ('Census Gazetteer, ZIP code areas', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_zcta_national.zip'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
-WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj'}      # the case file names individuals; OSHA's give employers' addresses and injured people's ages
+WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj', 'whd'}      # the case file names individuals; the Labor Department's give employers' addresses and injured people's ages
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',

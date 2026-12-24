@@ -148,52 +148,65 @@ def build(paths, zips, cty, today=None):
     return dict(listed), named, counts, dict(st)
 
 
+def places(cache):
+    """-> ({ZIP: county FIPS}, counties, the ZIP file's source note)"""
+    import coal_permits
+    yr = int(N.TODAY[:4])
+    p, src = N.first_available('gaz_zcta', [yr, yr - 1, yr - 2], cache, 60)
+    p_gaz, _ = N.first_available('gaz', [yr, yr - 1, yr - 2], cache, 60)
+    cty, _, _ = N.counties(p_gaz)
+    return zip_counties(p, coal_permits.county_areas(cache, [yr, yr - 1, yr - 2]), cty), cty, src
+
+
 def fresh(cache, age):
     """Download and build. -> (listed, named, counts, stats, sources, raw file paths)"""
-    yr = int(N.TODAY[:4])
     paths, src = {}, {}
     for k in FILES:
         paths[k], src[k] = N.download(k, N.SOURCES[k][1], cache, age)
     raw = list(paths.values())
-    paths['gaz_zcta'], src['gaz_zcta'] = N.first_available('gaz_zcta', [yr, yr - 1, yr - 2], cache, 60)
-    import coal_permits
-    p_gaz, _ = N.first_available('gaz', [yr, yr - 1, yr - 2], cache, 60)
-    cty, _, _ = N.counties(p_gaz)
-    listed, named, counts, st = build(paths, zip_counties(paths['gaz_zcta'], coal_permits.county_areas(cache, [yr, yr - 1, yr - 2]), cty), cty)
+    zips, cty, src['gaz_zcta'] = places(cache)
+    listed, named, counts, st = build(paths, zips, cty)
     if st.get('inspections', 0) < 300000 or not st.get('violations') or not st.get('deaths'):
         raise RuntimeError(f'OSHA files look incomplete: {st}')
     return listed, named, counts, st, src, raw
 
 
-def last_good(path, why):
+def last_good(path, why, all_cols=None):
     """The last good build, if it isn't too old; every name goes through today's rule again."""
     import time
     if not os.path.exists(path) or time.time() - os.path.getmtime(path) > KEEP_DAYS * 86400:
         raise why
-    N.log('OSHA: using the build from', dt.date.fromtimestamp(os.path.getmtime(path)).isoformat(), 'because the files could not be read:', repr(why))
+    all_cols = all_cols or ALL_COLS
+    N.log(os.path.basename(path), 'using the build from', dt.date.fromtimestamp(os.path.getmtime(path)).isoformat(), 'because the files could not be read:', repr(why))
     with gzip.open(path, 'rt', encoding='utf-8') as fh:
         d = json.load(fh)
-    if d['cols'] != ALL_COLS:
+    if d['cols'] != all_cols:
         raise why
-    memo, i = {}, COLS.index('name')
+    memo, i, more = {}, all_cols.index('name'), [all_cols.index('trade')] if 'trade' in all_cols else []
     for v in [d['named'], *d['listed'].values()]:
         for r in v:
-            if r[i] and r[i] not in memo:
-                memo[r[i]] = epa_owners.company_name(r[i])
-            r[i] = memo.get(r[i])
+            for j in [i, *more]:
+                if r[j] and r[j] not in memo:
+                    memo[r[j]] = epa_owners.company_name(r[j])
+                r[j] = memo.get(r[j])
     return d['listed'], [r for r in d['named'] if r[i]], d['counts'], d['stats'], d['sources'], []
 
 
-def main(argv):
-    nat, cache = argv[1], argv[argv.index('--cache') + 1]
-    keep = os.path.join(cache, 'osha_build.json.gz')
+def fresh_or_last(fresh_, cache, sect, all_cols):
+    """A new build, kept for a day the files can't be read; or the last good one."""
+    keep = os.path.join(cache, sect + '_build.json.gz')
     try:
-        listed, named, counts, st, src, raw = fresh(cache, float(os.environ.get('NAT_MAX_AGE_DAYS', 6)))
+        listed, named, counts, st, src, raw = fresh_(cache, float(os.environ.get('NAT_MAX_AGE_DAYS', 6)))
         with gzip.open(keep + '.part', 'wt', encoding='utf-8', compresslevel=4) as fh:
-            json.dump({'cols': ALL_COLS, 'listed': listed, 'named': named, 'counts': counts, 'stats': st, 'sources': src}, fh, separators=(',', ':'), ensure_ascii=False)
+            json.dump({'cols': all_cols, 'listed': listed, 'named': named, 'counts': counts, 'stats': st, 'sources': src}, fh, separators=(',', ':'), ensure_ascii=False)
         os.replace(keep + '.part', keep)
+        return listed, named, counts, st, src, raw
     except Exception as e:
-        listed, named, counts, st, src, raw = last_good(keep, e)
+        return last_good(keep, e, all_cols)
+
+
+def publish(nat, cache, sect, sub, listed, named, counts, cols, all_cols, none, src, st, rule):
+    """Write the county lists (<nat>/<sub>/), the county counts, the rows for the company pages and the notes in meta.json. -> bytes written"""
     with open(os.path.join(nat, 'counties.json'), encoding='utf-8') as fh:
         cty = [r[0] for r in json.load(fh)['rows']]
     items, sup = privacy.load_suppressions(), {}
@@ -202,27 +215,35 @@ def main(argv):
         p = os.path.join(nat, 'c', f + '.json')
         with open(p, encoding='utf-8') as fh:
             d = json.load(fh)
-        v = {'osha': [dict(zip(COLS, r)) for r in listed.get(f, [])]}
+        v = {sect: [dict(zip(cols, r)) for r in listed.get(f, [])]}
         for sid, c in privacy.apply_suppressions(v, 'county.json', items).items() if items else ():
             sup[sid] = sup.get(sid, 0) + c
-        if v['osha']:
-            size += N.write(os.path.join(nat, 'os', f + '.json'), {'fips': f, 'osha': [[x.get(c) for c in COLS] for x in v['osha']]})
-        d['counts'] = dict({k: x for k, x in d['counts'].items() if not k.startswith('osha_')}, **counts.get(f, {'osha_inspections': 0}))
+        if v[sect]:
+            size += N.write(os.path.join(nat, sub, f + '.json'), {'fips': f, sect: [[x.get(c) for c in cols] for x in v[sect]]})
+        d['counts'] = dict({k: x for k, x in d['counts'].items() if not k.startswith(sect + '_')}, **counts.get(f, none))
         N.write(p, d)
-    with gzip.open(os.path.join(cache, 'osha_rows.json.gz'), 'wt', encoding='utf-8', compresslevel=4) as fh:
-        json.dump({'cols': ALL_COLS, 'rows': named}, fh, separators=(',', ':'), ensure_ascii=False)
+    with gzip.open(os.path.join(cache, sect + '_rows.json.gz'), 'wt', encoding='utf-8', compresslevel=4) as fh:
+        json.dump({'cols': all_cols, 'rows': named}, fh, separators=(',', ':'), ensure_ascii=False)
     with open(os.path.join(nat, 'meta.json'), encoding='utf-8') as fh:
         meta = json.load(fh)
-    meta['cols']['osha'] = COLS
+    meta['cols'][sect] = cols
     meta['sources'].update(src)
-    meta['stats']['osha'] = st
-    meta['bytes']['osha'] = size
+    meta['stats'][sect] = st
+    meta['bytes'][sect] = size
     for k, c in sup.items():
         meta['suppressions_applied'][k] = meta['suppressions_applied'].get(k, 0) + c
-    meta['rules']['osha'] = (f'Workplace inspections opened in the last {YEARS} years, by federal OSHA or a state program, one row per inspection number. Listed if violations were cited or it followed a '
-                             'death or catastrophe; the others are counted. Violations OSHA deleted are left out. Penalties are the current amounts. Employers are named only when the name is plainly a '
-                             'company or a government body. County estimated from the ZIP code. Deaths come from the accident file, which is far from complete for the last year or two.')
+    meta['rules'][sect] = rule
     N.write(os.path.join(nat, 'meta.json'), meta)
+    return size
+
+
+def main(argv):
+    nat, cache = argv[1], argv[argv.index('--cache') + 1]
+    listed, named, counts, st, src, raw = fresh_or_last(fresh, cache, 'osha', ALL_COLS)
+    size = publish(nat, cache, 'osha', 'os', listed, named, counts, COLS, ALL_COLS, {'osha_inspections': 0}, src, st,
+                   f'Workplace inspections opened in the last {YEARS} years, by federal OSHA or a state program, one row per inspection number. Listed if violations were cited or it followed a '
+                   'death or catastrophe; the others are counted. Violations OSHA deleted are left out. Penalties are the current amounts. Employers are named only when the name is plainly a '
+                   'company or a government body. County estimated from the ZIP code. Deaths come from the accident file, which is far from complete for the last year or two.')
     if '--drop-raw' in argv:                             # 3.7 GB the rest of the run doesn't need
         for p in raw:
             os.remove(p)

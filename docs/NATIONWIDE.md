@@ -187,3 +187,12 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **No page:** government bodies (about 38,000 inspections) and about 11,000 inspections whose name isn't clearly one company.
 - **Search:** `nat/ws/`, filed by the first three letters of each word. The browser reads the index, then the smallest list that can answer. Every word typed must start a word of the name.
 - County inspection lists link each employer to its page. `w-` pages are not in the relationship graph or path finder, and not yet checked against GLEIF, SEC, state registers or federal money.
+
+## Wage and hour cases (2026-12-24)
+
+- **Source:** Department of Labor open data (data.dol.gov), one file (201 MB, no key): all concluded Wage and Hour Division cases since fiscal 2005. `collector/wage.py`, a step of its own after OSHA in national.yml, with the same 45-day last good copy.
+- **Last 10 years**, by the end of the period the findings cover (the file has no opening or closing dates): 118,107 cases, 98,811 with violations, $1.89 billion in back wages agreed for 1.5 million workers, $226 million in penalties, 34,285 minors employed in violation. 1,390 cases have no usable date and are left out.
+- **Checked:** totals recounted from the raw file; four Casa Tequila cases (WI) add up to the announced $272,177. For Mt. Fuji Hibachi (CO) the file has $44,497 in penalties and the announcement $22,249 paid, so the site says assessed amounts can end up lower. Of the 13 Packers Sanitation plants in the 2023 announcement, 11 were found.
+- **Names:** legal name by `epa_owners.company_name` (16,090 withheld); a trade name only by the same rule, never used for matching. No street address or ZIP code is kept.
+- **Pages:** same rule as OSHA. 1,576 existing pages have cases (2,547); the other 92,966 named cases are on employer pages, now 313,318 (`w-`), which hold both kinds of record. County lists are in `nat/wh/<FIPS>.json`.
+- We say "wage and hour case", not "wage theft": the file records violations and agreed back pay, not intent.
