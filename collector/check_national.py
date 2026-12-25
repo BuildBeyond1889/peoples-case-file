@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import epa_companies  # noqa: E402
 import osha_companies  # noqa: E402
 import blm_cases
+import county_index
 import epa_owners
 import national  # noqa: E402
 import privacy  # noqa: E402
@@ -55,6 +56,7 @@ def check(nat, prev_meta=None, today=None):
             probs.append(f'{kind}: person-contact column name(s) {bad}')
     if len(idx['rows']) < 3000:
         probs.append(f'only {len(idx["rows"])} counties in counties.json')
+    probs += county_index.problems(nat, meta)
     items = privacy.load_suppressions()
     keys = {'fac': 'frs', 'mines': 'id', 'tri': 'tri', 'water': 'pwsid', 'ej': 'geoid', 'coal': 'permit', 'land': 'case', 'own': 'frs', 'cases': 'case'}
     totals = {k: 0 for k in keys}

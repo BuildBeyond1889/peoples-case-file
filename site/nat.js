@@ -301,15 +301,15 @@
     try {
       const m = T.map, z = m.getZoom();
       if (tiles()) {                        // national tiles: the map library loads what's on screen by itself
-        for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) m.setLayoutProperty(id, 'visibility', z >= TILE_Z && layerOn[id] ? 'visible' : 'none');
-        m.setLayoutProperty('nat-cty', 'visibility', z < TILE_Z && layerOn['nat-cty'] ? 'visible' : 'none');
+        for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) m.setLayoutProperty(id, 'visibility', z >= dotZ() && layerOn[id] ? 'visible' : 'none');
+        m.setLayoutProperty('nat-cty', 'visibility', (z < TILE_Z || byDots()) && layerOn['nat-cty'] ? 'visible' : 'none');
         for (const id of ['nat-ej', 'nat-ej-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', layerOn['nat-ej'] ? 'visible' : 'none');
         for (const id of WATER_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', layerOn['nat-water'] ? 'visible' : 'none');
         return;
       }
       const showPts = z >= 8;
       for (const id of ['nat-fac', 'nat-mines', 'nat-tri']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', showPts && layerOn[id] ? 'visible' : 'none');
-      m.setLayoutProperty('nat-cty', 'visibility', !showPts && layerOn['nat-cty'] ? 'visible' : 'none');
+      m.setLayoutProperty('nat-cty', 'visibility', (!showPts || byDots()) && layerOn['nat-cty'] ? 'visible' : 'none');
       if (!showPts) return;
       const b = m.getBounds(), cen = m.getCenter();
       const want = idx.filter((c) => { const pad = c.radius_km / 80; return c.lon > b.getWest() - pad && c.lon < b.getEast() + pad && c.lat > b.getSouth() - pad && c.lat < b.getNorth() + pad; })
@@ -334,12 +334,168 @@
       <div class="btns"><a class="btn primary" href="#county/${e(c.fips)}">${e(c.name)} page</a><a class="btn" href="#how-ej">How it works</a></div>
       ${srcLine(['echo', 'tri', 'msha_viol', 'sdwa', 'cws_areas', 'cenpop', 'acs_c17002', 'acs_b01001'])}`);
   }
+  // ------------------------------------------------------------ map choices: color counties by, state, topics ----
+  // Totals per county come from nat/cty.json (collector/county_index.py), read when a choice first needs them.
+  // [group, menu name, what the number is, source keys, per-resident view makes sense, dollars]
+  const BY = {
+    epa_high: ['Environment', 'High-priority silence flags', 'high-priority silence flags on EPA sites', ['echo'], 0],
+    epa_cases: ['Environment', 'EPA enforcement cases', 'EPA enforcement cases at sites here, all years on file', ['epa_cases'], 1],
+    epa_over: ['Environment', 'Discharges over permit limits', 'discharge readings over limits, about the last 3 years', ['npdes_eff'], 0],
+    water_health: ['Environment', 'Drinking water violations', 'health-based drinking water violations, last 5 years', ['sdwa'], 0],
+    tri_lbs: ['Environment', 'Toxic releases', 'pounds of toxic releases, latest year each site reported', ['tri'], 0],
+    mine_cites: ['Mining and energy', 'Mine safety citations', 'mine safety citations, all years on file', ['msha_viol'], 0],
+    wells: ['Mining and energy', 'Oil and gas wells', 'oil and gas wells, plugged ones included', [], 0],
+    orphans: ['Mining and energy', 'Orphaned oil and gas wells', 'orphaned oil and gas wells', [], 0],
+    nuke: ['Mining and energy', 'Nuclear sites', 'nuclear sites', ['nrc_list'], 0],
+    osha_serious: ['Workers', 'Serious safety violations', 'serious workplace safety violations, last 10 years', ['osha_viol'], 1],
+    osha_deaths: ['Workers', 'Worker deaths investigated', 'worker deaths in OSHA investigations, last 10 years', ['osha_inj'], 1],
+    wage_back: ['Workers', 'Back pay owed', 'back pay found owed to workers, last 10 years', ['whd'], 1, 1],
+    wage_workers: ['Workers', 'Workers owed back pay', 'workers found owed back pay, last 10 years', ['whd'], 1],
+    care_serious: ['Health care', 'Serious nursing home citations', 'nursing home citations for actual harm or immediate jeopardy, last 3 years', ['nh_cite'], 1],
+    care_fined: ['Health care', 'Nursing home fines', 'nursing home fines, last 3 years', ['nh_fine'], 1, 1],
+  };
+  const BY_COLORS = ['#5A6270', '#4C7F96', '#A3A96A', '#E3A44E', '#EE7D67'], MIN_POP = 1000;
+  let by = 'epa_high', perCap = false, stSel = '', flagsOnly = false, ctyCols = null, tip = null, byRun = 0;
+  const inState = () => (stSel ? idx.filter((c) => c.state === stSel) : idx);
+  const loadCty = () => ctyCols || (ctyCols = natJSON('nat/cty.json').then((d) => { for (const r of d.rows) { const o = obj(d.cols, r); if (byFips[o.fips]) byFips[o.fips].by = o; } })
+    .catch((err) => { ctyCols = null; throw err; }));
+  const byRate = () => perCap && !!BY[by][4];
+  function byVal(c) {                       // null: no data here; undefined: too few residents for a fair rate
+    const v = by === 'epa_high' ? c.epa_high : c.by ? c.by[by] : null;
+    if (v == null || !byRate()) return v == null ? null : v;
+    return c.by.pop >= MIN_POP ? (v / c.by.pop) * 1e4 : undefined;
+  }
+  const byFmt = (v) => { const t = byRate() && v < 10 && v > 0 ? (v < 0.1 ? 'under 0.1' : v.toFixed(1)) : Math.round(v).toLocaleString('en-US'); return BY[by][5] ? '$' + t : t; };
+  const nice = (v) => { if (byRate() && v < 10) return Math.max(0.1, Math.round(v * 10) / 10); const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.max(1, Math.round(v / p) * p); };
+  // Colors compare the whole country, whatever state is picked: half the counties with any are in the first color, then 30%, 15% and the top 5%.
+  function byBreaks() {
+    const v = idx.map(byVal).filter((x) => x > 0).sort((a, b) => a - b); if (!v.length) return [];
+    return [...new Set([0.5, 0.8, 0.95].map((q) => nice(v[Math.floor(q * (v.length - 1))])))].filter((t) => t > v[0]);
+  }
+  function countyFeats(br) {
+    return { type: 'FeatureCollection', features: idx.map((c) => { const v = br ? byVal(c) : 0;
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { f: c.fips, s: c.state, epa: c.epa, high: c.epa_high, mines: c.mines,
+        k: v == null ? -1 : v > 0 ? 1 + br.filter((t) => v >= t).length : 0 } }; }) };
+  }
+  const CTY_COLOR = ['step', ['get', 'high'], '#33505E', 5, '#A87A70', 25, '#EE7D67'], CTY_SIZE = ['interpolate', ['linear'], ['sqrt', ['get', 'epa']], 0, 2, 30, 5, 120, 14];
+  const bySize = (m) => ['match', ['get', 'k'], -1, 1.6 * m, 0, 1.8 * m, 1, 2.8 * m, 2, 4 * m, 3, 5.6 * m, 7.6 * m];
+  const byDots = () => by !== 'epa_high';   // a county total is picked: the counties stay on when zoomed in, and the single records wait until COLOR_Z so they don't bury the colors
+  const COLOR_Z = 8, dotZ = () => (byDots() ? COLOR_Z : TILE_Z);
+  async function paintCounties() {
+    const m = T.map, run = ++byRun, lg = document.getElementById('mfLegend'), rl = document.getElementById('mfRate'), on = byDots();
+    rl.hidden = !on || !BY[by][4];
+    if (on) {
+      try { lg.innerHTML = '<p class="muted-s">Loading…</p>'; await loadCty(); }
+      catch (err) { if (run === byRun) { lg.innerHTML = '<p class="muted-s">These totals didn’t load. Pick again to retry.</p>'; } return; }
+      if (run !== byRun) return;            // another choice was made while this one loaded
+    }
+    const br = on ? byBreaks() : null, col = (i) => BY_COLORS[br.length < 3 && i ? i + 3 - br.length : i];
+    m.getSource('nat-cty').setData(countyFeats(br));
+    m.setLayoutProperty('nat-cty', 'circle-sort-key', on ? ['get', 'k'] : 0);
+    m.setPaintProperty('nat-cty', 'circle-color', on ? ['match', ['get', 'k'], -1, 'rgba(0,0,0,0)', 0, col(0), 1, col(1), 2, br.length > 0 ? col(2) : col(1), 3, br.length > 1 ? col(3) : col(1), BY_COLORS[4]] : CTY_COLOR);
+    m.setPaintProperty('nat-cty', 'circle-radius', on ? ['interpolate', ['linear'], ['zoom'], 3, bySize(1), 6, bySize(1.7), 10, bySize(3)] : CTY_SIZE);
+    m.setPaintProperty('nat-cty', 'circle-stroke-color', on ? ['match', ['get', 'k'], -1, '#4A525E', '#0A0C0F'] : '#0A0C0F');
+    const dot = (c, t, hollow) => `<span><i class="dot" style="${hollow ? 'box-shadow:inset 0 0 0 1px #6B7482' : 'background:' + c}"></i>${t}</span>`;
+    if (!on) { mapKey(''); lg.innerHTML = `<div class="mfkey">${dot('#33505E', '0 to 4')}${dot('#A87A70', '5 to 24')}${dot('#EE7D67', '25 or more')}</div><p class="muted-s">High-priority silence flags in the county. A bigger dot has more EPA sites.</p>`; await refresh(); return; }
+    const vals = idx.map(byVal), whole = !byRate(), lo = Math.min(...vals.filter((v) => v > 0)), steps = [lo, ...br];
+    const range = (i) => { const a = steps[i], b = steps[i + 1];
+      if (b == null) return i ? `${byFmt(a)} or more` : byFmt(a);
+      return whole && !BY[by][5] ? (b - 1 <= a ? byFmt(a) : `${byFmt(a)} to ${byFmt(b - 1)}`) : i ? `${byFmt(a)} to under ${byFmt(b)}` : `under ${byFmt(b)}`; };
+    const ix = meta.county_index.states[by], few = vals.some((v) => v === undefined);
+    const gap = ix ? `Only these states’ files ${by === 'orphans' ? 'mark orphaned wells' : 'are in'}: ${andList(ix.map((s) => STATES[s]))}. Everywhere else is “no data”, not zero.` : '';
+    const mix = by.startsWith('care') || by.startsWith('osha') || by === 'mine_cites' ? 'More inspections can also mean more found.' : by === 'wage_back' || by === 'wage_workers' ? 'Only cases the Labor Department looked into.' : '';
+    const key = `<div class="mfkey">${vals.some((v) => v === 0) ? dot(col(0), 'none') : ''}${steps.map((s, i) => dot(col(i + 1), range(i))).join('')}${vals.some((v) => v === null) ? dot('', 'no data', 1) : ''}${few ? dot('', `under ${n(MIN_POP)} residents`, 1) : ''}</div>`;
+    mapKey(`<b>${e(BY[by][1])}${byRate() ? ' per 10,000 residents' : ''}</b>${key}`);
+    lg.innerHTML = `${key}
+      <p class="muted-s">${e(cap(BY[by][2]))}${byRate() ? ', per 10,000 residents' : ''}. ${gap} ${byRate() ? '' : 'Places with more people or industry usually show more.'} ${mix} It counts records, not blame.</p>
+      <details><summary class="muted-s">Source${ix && ix.length > 1 ? 's' : ''}</summary>${srcLine(ix ? ix.map((s) => 'wells_' + s.toLowerCase()) : BY[by][3])}</details> <a class="muted-s" href="#how-colors">How the colors work</a>`;
+    await refresh();
+  }
+  const view = () => {                      // the picked state, or the country
+    if (!stSel) { T.map.jumpTo({ center: [-96.5, 38.5], zoom: 3.6 }); return; }
+    const box = [180, 90, -180, -90];
+    for (const c of inState()) { const y = c.radius_km / 111, x = y / Math.cos(c.lat * Math.PI / 180), lon = c.lon > 100 ? c.lon - 360 : c.lon;   // Alaska's last islands lie past the date line
+      box[0] = Math.min(box[0], lon - x); box[1] = Math.min(box[1], c.lat - y); box[2] = Math.max(box[2], lon + x); box[3] = Math.max(box[3], c.lat + y); }
+    T.map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: 24, duration: 0, maxZoom: byDots() ? COLOR_Z - 0.1 : 24 });
+  };
+  function mapKey(html) {                   // the same key on the map itself: the panel can be off screen
+    const box = T.map.getContainer(); let k = box.querySelector('.mapkey');
+    if (!k && html) { k = document.createElement('div'); k.className = 'mapkey'; box.appendChild(k); }
+    if (k) { k.innerHTML = html; k.hidden = !html; }
+  }
+  function showMap() {                      // on a phone or a narrow window the panel is below the map: go back up to see what changed
+    const b = T.map.getContainer().getBoundingClientRect();
+    if (Math.min(b.bottom, window.innerHeight) - Math.max(b.top, 0) < b.height / 2) T.map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  function countyTip(c) {
+    const v = byVal(c), what = by === 'epa_high' ? `${n(c.epa_high)} high-priority silence flag${c.epa_high === 1 ? '' : 's'}, ${n(c.epa)} EPA site${c.epa === 1 ? '' : 's'}`
+      : v === null ? 'no data for this county' : v === undefined ? 'too few residents for a fair rate' : `${byFmt(v)}${byRate() ? ' per 10,000 residents' : ''}`;
+    return `<b>${e(place(c))}</b><br>${by === 'epa_high' ? '' : e(BY[by][1]) + ': '}${e(what)}`;
+  }
+  // One state at a time: every national layer, and the Harlan and Flint detail, keep only that state's records.
+  function applyFilters() {
+    const m = T.map, code = stSel && (inState()[0] || {}).fips.slice(0, 2);
+    const one = code && ['==', ['slice', ['get', 'f'], 0, 2], code], any = code && ['in', ',' + code, ['concat', ',', ['get', 'f']]];     // a water area can lie in several counties
+    const set = (id, ...fs) => { if (!m.getLayer(id)) return; const f = fs.filter(Boolean); m.setFilter(id, f.length > 1 ? ['all', ...f] : f[0] || null); };
+    for (const id of ['nat-cty', 'nat-mines', 'nat-tri', 'nat-ej', 'nat-ej-line']) set(id, one);
+    set('nat-fac', one, flagsOnly && ['==', ['get', 'level'], 2]);
+    set('nat-water', any); set('nat-water-line', ['!=', ['get', 'm'], 1], any); set('nat-water-est', ['==', ['get', 'm'], 1], any);
+    if (T.pilotState) T.pilotState(stSel);
+  }
+  function pickState(s, move) {
+    stSel = s; applyFilters(); const sel = document.getElementById('mfState'); if (sel) sel.value = s;
+    if (!move) return;
+    showMap();
+    view();
+  }
+  NAT.clearState = () => { if (stSel && T.map.getLayer('nat-cty')) pickState('', false); };      // going to one place must not land on a map filtered to another state
+  function buildPanel(useTiles) {
+    const box = $l(), pilot = [...box.children], have = (k) => k === 'epa_high' || !!(meta.county_index && meta.county_index.cols.includes(k)), keys = Object.keys(BY).filter(have);
+    const layer = (id, name, c) => `<label><input type="checkbox" data-nat="${id}" ${layerOn[id] ? 'checked' : ''}>${e(name)} <span class="count">${c}</span></label>`;
+    const chips = (g) => { const k = keys.filter((x) => BY[x][0] === g); return k.length > 1 || (k.length && g !== 'Environment') ? `<div class="mfchips" role="group" aria-label="${e(g)}: color counties by">${k.map((x) => `<button type="button" data-by="${x}" aria-pressed="${x === by}">${e(BY[x][1])}</button>`).join('')}</div>` : ''; };
+    const group = (g, html) => (html || chips(g) ? `<p class="eyebrow natsep">${g.toUpperCase()}</p>${html}${chips(g)}` : '');
+    const env = layer('nat-fac', 'EPA-regulated sites', n(meta.stats.epa.listed)) + '<div id="mfFlag"></div>' + layer('nat-tri', 'Toxic release reporters', n(meta.stats.tri.facilities))
+      + (useTiles && meta.tiles.water ? layer('nat-water', 'Drinking water service areas', n(meta.tiles.features && meta.tiles.features.water))
+        + `<div class="ejlegend">${['no health-based violations, 5 yrs', '1 to 4', '5 or more'].map((t, i) => `<span><i style="background:${WATER_COLORS[i]}"></i>${t}</span>`).join('')}<span>dashed edge: EPA’s estimate</span></div>` : '')
+      + (useTiles && meta.tiles.ej ? layer('nat-ej', 'Neighborhoods: Open EJ Score', n(meta.stats.ej.block_groups))
+        + `<div class="ejlegend">${EJ_COLORS.map((c, i) => `<span><i style="background:${c}"></i>${i * 20}–${i * 20 + 20}</span>`).join('')}</div>` : '');
+    box.innerHTML = `<label class="mfs" for="mfState">State</label><select id="mfState"><option value="">Every state</option>${[...new Set(idx.map((c) => c.state))].sort((a, b) => (STATES[a] || a).localeCompare(STATES[b] || b)).map((s) => `<option value="${e(s)}">${e(STATES[s] || s)}</option>`).join('')}</select>
+      ${layer('nat-cty', 'County dots', n(idx.length))}
+      ${keys.length > 1 ? `<label class="mfs" for="mfBy">Color counties by</label><select id="mfBy">${[...new Set(keys.map((k) => BY[k][0]))].map((g) => `<optgroup label="${e(g)}">${keys.filter((k) => BY[k][0] === g).map((k) => `<option value="${k}">${e(BY[k][1])}</option>`).join('')}</optgroup>`).join('')}</select>` : ''}
+      <label id="mfRate" hidden><input type="checkbox" id="mfPer">Per 10,000 residents</label>
+      <div id="mfLegend" aria-live="polite"></div>
+      ${group('Environment', env)}${group('Mining and energy', layer('nat-mines', 'Mines', n(meta.stats.mines.mines)))}${group('Workers', '')}${group('Health care', '')}
+      <p class="muted-s">${useTiles ? 'Zoom in for every site (the most serious show first) and for neighborhood colors.' : 'Zoom in to see sites.'} The buttons color the county dots. Data built ${e(meta.built)}.</p>
+      <details class="mfpilot"><summary>Harlan County and Flint: extra detail</summary></details>`;
+    const flag = pilot.find((x) => x.classList.contains('flagonly'));      // app.js's own choices keep working where they are put
+    for (const x of pilot) (x === flag ? document.getElementById('mfFlag') : box.querySelector('.mfpilot')).appendChild(x);
+    flagsOnly = !!(flag && flag.querySelector('input').checked);
+    const choose = (k) => { by = k; const s = document.getElementById('mfBy'); if (s) s.value = k;
+      box.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.by === k)));
+      if (!layerOn['nat-cty']) { layerOn['nat-cty'] = true; box.querySelector('[data-nat="nat-cty"]').checked = true; }
+      if (T.pilotZoom) T.pilotZoom(dotZ());
+      if (byDots() && T.map.getZoom() >= COLOR_Z - 1) view();             // too close in to compare counties
+      showMap(); return paintCounties(); };
+    box.addEventListener('click', (ev) => { const b = ev.target.closest('[data-by]'); if (b) choose(b.dataset.by === by ? 'epa_high' : b.dataset.by); });
+    box.addEventListener('change', (ev) => { const t = ev.target;
+      if (t.id === 'mfState') return pickState(t.value, true);
+      if (t.id === 'mfBy') return choose(t.value);
+      if (t.id === 'mfPer') { perCap = t.checked; return paintCounties(); }
+      if (t.id === 'flagOnly') { flagsOnly = t.checked; return applyFilters(); }
+      const id = t.dataset.nat; if (!id) return; layerOn[id] = t.checked; refresh();
+      const twin = { 'nat-fac': 'facilities', 'nat-mines': 'mines', 'nat-tri': 'tri' }[id], cb = twin && box.querySelector(`[data-l="${twin}"]`);   // Harlan and Flint's own dots follow
+      if (cb && cb.checked !== t.checked) { cb.checked = t.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); } });
+    T.map.on('mousemove', 'nat-cty', (ev) => { const c = byFips[ev.features[0].properties.f]; if (!c) return;
+      tip = tip || new maplibregl.Popup({ closeButton: false, closeOnClick: true, className: 'mftip', maxWidth: '260px' }); tip.setLngLat([c.lon, c.lat]).setHTML(countyTip(c)).addTo(T.map); });
+    T.map.on('mouseleave', 'nat-cty', () => { if (tip) tip.remove(); });
+    paintCounties(); if (flagsOnly) applyFilters();
+  }
   function addLayers() {
     const m = T.map;
     const useTiles = tiles();
     if (useTiles && !NAT._proto) { NAT._proto = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', NAT._proto.tile); }
-    const cty = { type: 'FeatureCollection', features: idx.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { f: c.fips, epa: c.epa, high: c.epa_high, mines: c.mines } })) };
-    m.addSource('nat-cty', { type: 'geojson', data: cty });
+    m.addSource('nat-cty', { type: 'geojson', data: countyFeats(null) });
     const src = {};                          // layer id -> source (+ source-layer when tiled)
     if (useTiles) {
       m.addSource('nat-pts', { type: 'vector', url: tileUrl(meta.tiles.points), attribution: 'EPA ECHO · MSHA · EPA TRI' });
@@ -380,8 +536,8 @@
       document.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('[data-nwk]'); if (b) openWater(b.dataset.nwk, b.dataset.nwf); });
     }
     m.addLayer({ id: 'nat-cty', type: 'circle', source: 'nat-cty', paint: {
-      'circle-color': ['step', ['get', 'high'], '#33505E', 5, '#A87A70', 25, '#EE7D67'],
-      'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'epa']], 0, 2, 30, 5, 120, 14],
+      'circle-color': CTY_COLOR,
+      'circle-radius': CTY_SIZE,
       'circle-opacity': 0.75, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 0.6 } }, before);
     m.addLayer({ id: 'nat-fac', type: 'circle', ...src['nat-fac'], layout: { visibility: 'none', 'circle-sort-key': ['get', 'level'] }, paint: {
       'circle-color': ['match', ['get', 'level'], 2, '#EE7D67', 1, '#A87A70', ['case', ['==', ['get', 'active'], 1], '#86B6CC', '#4A525E']],
@@ -394,7 +550,9 @@
       'circle-color': ['case', ['==', ['get', 'active'], 1], '#E3A44E', '#5A6270'],
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 1.5, 10, 2.5, 40, 4.5], 10, ['interpolate', ['linear'], ['sqrt', ['get', 'cites']], 0, 3, 10, 7, 40, 14]],
       'circle-opacity': 0.9, 'circle-stroke-color': '#0A0C0F', 'circle-stroke-width': 1 } }, before);
-    m.on('click', 'nat-cty', (ev) => { location.hash = '#county/' + ev.features[0].properties.f; });
+    m.on('click', 'nat-cty', (ev) => {
+      if (m.queryRenderedFeatures(ev.point).some((f) => f.layer.type === 'circle' && f.layer.id !== 'nat-cty')) return;      // a record on top wins
+      if (tip) tip.remove(); location.hash = '#county/' + ev.features[0].properties.f; });
     const pick = (kind, card) => async (ev) => {
       if (m.queryRenderedFeatures(ev.point).some((f) => ['mines', 'facilities', 'tri', 'water'].includes(f.layer.id))) return;   // pilot layer on top wins
       const p = ev.features[0].properties, d = await county(p.f), key = kind === 'fac' ? 'frs' : kind === 'mines' ? 'id' : 'tri';
@@ -405,15 +563,7 @@
       m.on('mouseenter', id, () => (m.getCanvas().style.cursor = 'pointer')); m.on('mouseleave', id, () => (m.getCanvas().style.cursor = ''));
     }
     m.on('moveend', refresh);
-    $l().insertAdjacentHTML('beforeend', `<p class="eyebrow natsep">EVERY US COUNTY · FEDERAL RECORDS</p>
-      ${[['nat-cty', 'Counties (zoomed out)', n(idx.length)], ['nat-fac', 'EPA-regulated sites', n(meta.stats.epa.listed)], ['nat-mines', 'Mines', n(meta.stats.mines.mines)], ['nat-tri', 'Toxic release reporters', n(meta.stats.tri.facilities)]]
-        .concat(useTiles && meta.tiles.ej ? [['nat-ej', 'Neighborhoods: Open EJ Score', n(meta.stats.ej.block_groups)]] : [])
-        .concat(useTiles && meta.tiles.water ? [['nat-water', 'Drinking water service areas', n(meta.tiles.features && meta.tiles.features.water)]] : [])
-        .map(([id, name, c]) => `<label><input type="checkbox" data-nat="${id}" ${layerOn[id] ? 'checked' : ''}>${e(name)} <span class="count">${c}</span><span class="tag">national</span></label>`).join('')}
-      ${useTiles && meta.tiles.ej ? `<div class="ejlegend">${EJ_COLORS.map((c, i) => `<span><i style="background:${c}"></i>${i * 20}–${i * 20 + 20}</span>`).join('')}</div>` : ''}
-      ${useTiles && meta.tiles.water ? `<div class="ejlegend">${['no health-based violations, 5 yrs', '1 to 4', '5 or more'].map((t, i) => `<span><i style="background:${WATER_COLORS[i]}"></i>${t}</span>`).join('')}<span>dashed edge: EPA’s estimate</span></div>` : ''}
-      <p class="muted-s">${useTiles ? 'Zoom in for every site (the most serious show first) and for neighborhood colors.' : 'Zoom in to see sites.'} Data built ${e(meta.built)}.</p>`);
-    $l().addEventListener('change', (ev) => { const id = ev.target.dataset.nat; if (!id) return; layerOn[id] = ev.target.checked; refresh(); });
+    buildPanel(useTiles);
     refresh();
   }
   const $l = () => document.getElementById('layerList');
@@ -426,7 +576,7 @@
   };
   let focusWater = null;                    // a system opened from its county page: go to its area instead of the whole county
   let layersDone; const layersReady = new Promise((r) => (layersDone = r));
-  NAT.flyTo = async (f) => { await NAT.load(); try { await T.mapMade; } catch (err) { return; } const c = byFips[f], w = focusWater; focusWater = null;
+  NAT.flyTo = async (f) => { await NAT.load(); try { await T.mapMade; } catch (err) { return; } const c = byFips[f], w = focusWater; focusWater = null; if (c && stSel && c.state !== stSel) NAT.clearState();
     if (w && w.f === f) {
       const [lon, lat, size] = w.x.area;
       T.map.jumpTo({ center: [lon, lat], zoom: Math.min(13, Math.max(TILE_Z + 0.5, Math.log2(360 / Math.max(size, 0.002)) - 0.5)) });

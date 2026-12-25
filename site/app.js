@@ -121,6 +121,19 @@
     }
   }
 
+  const freeMap = () => { if (window.NAT && window.NAT.clearState) window.NAT.clearState(); return map; };   // before moving to one place: drop the state filter
+  // The map's state filter (nat.js): Harlan's records are Kentucky's, Flint's are Michigan's.
+  function pilotState(st) {
+    const lat = (c) => (Array.isArray(c[0]) ? lat(c[0]) : c[1]);
+    for (const L of LAYERS) { const s = L.data && map.getSource(L.id); if (!s) continue;
+      s.setData(!st ? L.data : { type: 'FeatureCollection', features: L.data.features.filter((f) => f.geometry && (lat(f.geometry.coordinates) < 40 ? 'KY' : 'MI') === st) }); }
+  }
+
+  function pilotZoom(z) {
+    const ids = new Set(LAYERS.flatMap((L) => [L.id, L.id + '-line']));
+    for (const l of map.getStyle().layers) if (ids.has(l.id)) map.setLayerZoomRange(l.id, z, 24);
+  }
+
   // Draws what loadData read, once the map is there too.
   function drawData() {
     for (const L of LAYERS) {
@@ -169,8 +182,7 @@
       map.on('mouseleave', L.id, () => (map.getCanvas().style.cursor = ''));
     }
     // Zoomed out, the pilot counties are county dots like every other county; their detail appears from zoom 6.
-    const pilotIds = new Set(LAYERS.flatMap((L) => [L.id, L.id + '-line']));
-    for (const l of map.getStyle().layers) if (pilotIds.has(l.id)) map.setLayerZoomRange(l.id, 6, 24);
+    pilotZoom(6);
     buildLayerList();
   }
 
@@ -179,7 +191,7 @@
       L.count
         ? `<label><input type="checkbox" data-l="${L.id}" ${L.on ? 'checked' : ''}>${esc(L.name)} <span class="count">${num(L.count)}</span><span class="tag">${esc(L.tag)}</span></label>`
         : `<label><input type="checkbox" disabled>${esc(L.name)}<span class="soon">${L.failed ? 'didn’t load' : 'not collected yet'}</span></label>`).join('');
-    $('layerList').insertAdjacentHTML('beforeend', `<label class="flagonly"><input type="checkbox" id="flagOnly">Only high-priority silence flags</label>`);
+    $('layerList').insertAdjacentHTML('beforeend', `<label class="flagonly"><input type="checkbox" id="flagOnly">Only high-priority silence flags (EPA sites)</label>`);
     $('flagOnly').addEventListener('change', (e) => {
       const on = e.target.checked;
       if (map.getLayer('facilities')) map.setFilter('facilities', on ? ['all', ['!', ['has', 'mine_link']], ['==', ['coalesce', ['get', 'flag_level'], 0], 2]] : ['!', ['has', 'mine_link']]);
@@ -937,8 +949,8 @@
       pendingMap = () => {
         if (id === '__all') {
           const pts = (fam.mines || []).map((x) => mineById[x.id]?.geometry.coordinates).filter(Boolean);
-          if (pts.length) mapMade.then(() => { const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0])); map.fitBounds(b, { padding: 60, maxZoom: 13 }); }, () => {});
-        } else { const f = mineById[id]; if (f) { mapMade.then(() => map.flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {}); showMine(f.properties); } }
+          if (pts.length) mapMade.then(() => { const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0])); freeMap().fitBounds(b, { padding: 60, maxZoom: 13 }); }, () => {});
+        } else { const f = mineById[id]; if (f) { mapMade.then(() => freeMap().flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {}); showMine(f.properties); } }
       };
       location.hash = '#map';
     }
@@ -1339,7 +1351,7 @@ Everything below is what the site showed, built only from public records. “Lin
     const mine = e.target.closest('[data-mine]');
     if (mine && mineById[mine.dataset.mine]) {
       const f = mineById[mine.dataset.mine];
-      mapMade.then(() => map.flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {});
+      mapMade.then(() => freeMap().flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {});
       showMine(f.properties);
     }
   });
@@ -1363,7 +1375,7 @@ Everything below is what the site showed, built only from public records. “Lin
     try {
       const r = await getJSON('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent($('q').value.trim()));
       if (!r.length) { show(intro + '<p class="flag">No mine, company or address matched that.</p>'); return; }
-      mapMade.then(() => map.flyTo({ center: [+r[0].lon, +r[0].lat], zoom: 13 }), () => {});
+      mapMade.then(() => freeMap().flyTo({ center: [+r[0].lon, +r[0].lat], zoom: 13 }), () => {});
     } catch (err) { show(intro + '<p class="flag">Address search is unavailable right now.</p>'); }
   });
 
@@ -1743,12 +1755,12 @@ Everything below is what the site showed, built only from public records. “Lin
     if (!onMap) { window.scrollTo(0, 0); return; }
     mapMade.then(() => requestAnimationFrame(() => map.resize()), () => {});
     const sub = h.split('/')[1];
-    if (PLACES[sub]) mapMade.then(() => map.jumpTo(PLACES[sub]), () => {});
+    if (PLACES[sub]) mapMade.then(() => freeMap().jumpTo(PLACES[sub]), () => {});
     if (sub === 'c' && window.NAT) { window.NAT.flyTo(h.split('/')[2]); }
     if (pendingMap) { await ready; const fn = pendingMap; pendingMap = null; fn(); }
     if (sub === 'flags') {
       try { await drawn; } catch (err) { return; }
-      const cb = $('flagOnly'); if (cb && !cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
+      const cb = $('flagOnly'); if (cb && !cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); }
     }
   }
   window.addEventListener('hashchange', route);
@@ -1769,7 +1781,7 @@ Everything below is what the site showed, built only from public records. “Lin
     pendingMap = () => showLetter(key);
     location.hash = '#map/harlan';
   });
-  if (window.NAT) window.NAT.init({ get map() { return map; }, mapMade, drawn, show, esc, num, ord, usd, getJSON, recordActions, flagsHtml });
+  if (window.NAT) window.NAT.init({ get map() { return map; }, mapMade, drawn, show, esc, num, ord, usd, getJSON, recordActions, flagsHtml, pilotState, pilotZoom });
   ready.then(() => {
     renderHomePending();
     const mines = Object.values(mineById);

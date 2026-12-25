@@ -233,7 +233,7 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 
 - **No national file**, so `collector/wells.py` reads eight states' own well files, each on its own: one that can't be read keeps its last good count for 45 days (`wells/<ST>_sums.json.gz`), then drops out. A step after nuclear, before the company pages.
 - **Terms read 2026-12-24:** Oklahoma (terms of use: no warranty, user responsible), North Dakota (disclaimer), New Mexico (disclaimer, general reference), Kansas (no guarantee; "None" under constraints), Wyoming (through the state geological survey; asks for credit), California (disclaimer; the national catalog lists it as CC BY), Utah (UGRC, CC BY 4.0: credit, link and a note of changes are on the methods page), Kentucky ("the right to use these data to produce maps, charts, and reports"; the file itself may only be passed on unchanged, so we don't).
-- **Left out:** Texas (site policy: noncommercial use, content unaltered) and Pennsylvania (not for commercial use): both wait for the owner's decision. Colorado (`robots.txt` closes `/documents/`, where the files are), Ohio and West Virginia (`robots.txt` closes the map servers), Louisiana (the open layer has operator numbers, no names, and no stated terms). Not looked at yet: Montana, Arkansas, Mississippi, Alabama, Illinois, Indiana, Michigan (hold), New York (hold), Nebraska, South Dakota, Alaska, Tennessee, Virginia.
+- **Left out:** Texas (site policy: noncommercial use, content unaltered) and Pennsylvania (not for commercial use): left out by the owner's decision, 2026-12-24. Colorado (`robots.txt` closes `/documents/`, where the files are), Ohio and West Virginia (`robots.txt` closes the map servers), Louisiana (the open layer has operator numbers, no names, and no stated terms). Not looked at yet: Montana, Arkansas, Mississippi, Alabama, Illinois, Indiana, Michigan (hold), New York (hold), Nebraska, South Dakota, Alaska, Tennessee, Virginia.
 - **Kansas:** its zip folder is closed in `robots.txt` in lower case; we use the open data hub its page links to.
 - **No single well is published.** `nat/we/<FIPS>.json` has one row per company and county. Lease and well names are often a landowner's and are never read. Raw files are not republished (names of individuals); their SHA-256 is in `meta.json`.
 - **Status:** `wells.OK`, `ND`, `WY`, ... turn each state's word into active, idle, orphan, plugged, new or other, from the state's own dictionary (Oklahoma), guide (North Dakota), map legend (Wyoming) or plain words. Permits that never became wells and Oklahoma's NE ("did not find a well at the location reported") are dropped.
@@ -244,3 +244,10 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **Orphaned** is marked only by Oklahoma, New Mexico and Wyoming; the other pages say so.
 - **Joined companies:** two records of one company can carry the same wells; the page shows them once (`renderCompany` in `site/nat.js`).
 - **Recounted 2026-12-24** from the original files with separate code: 1,602,148 wells, 483 counties, 28,363 company names, no differences by state or county (Kentucky, North Dakota and Wyoming by state only).
+
+## Map choices (state, color counties by)
+
+- `collector/county_index.py` writes `nat/cty.json`: 15 totals per county, copied from each county file's `counts`. It runs after `families.py`; `check_national.py` rereads a spread of counties against it. `null` is no data, `0` is a real zero.
+- Wells cover only the states in `meta.stats.well.by_state`; orphaned wells only the states whose files mark any.
+- `meta.county_index` names the columns. Without it (an older build) the page offers only the state filter and the usual county dots.
+- A new source: add its column to `COLS` in `county_index.py` and one line to `BY` in `site/nat.js`, under its topic.

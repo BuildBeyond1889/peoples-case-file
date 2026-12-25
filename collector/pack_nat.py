@@ -23,7 +23,7 @@ def pack_file(p):
 
 
 def pack(nat):
-    files = [os.path.join(nat, 'search.json'), os.path.join(nat, 'links.json'), os.path.join(nat, 'names.json')]
+    files = [os.path.join(nat, 'search.json'), os.path.join(nat, 'links.json'), os.path.join(nat, 'names.json'), os.path.join(nat, 'cty.json')]
     for d in ('c', 'os', 'wh', 'nh', 'nu', 'we', 'fam', 'eco', 'wp', 'ws'):
         d = os.path.join(nat, d)
         if os.path.isdir(d):

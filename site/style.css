@@ -333,3 +333,14 @@ button.rg-n{cursor:pointer}button.rg-n:hover{background:#171B22}.rg-n b{font-wei
 .rg-chips button:disabled{text-decoration:none;opacity:.55;cursor:default}.pt-out .rg-chips button{text-decoration:none}
 .prose .pt-s,.pt-s{padding:6px}.prose .pt-s li,.pt-s li{margin:0;padding:0}.prose .pt-s li.muted-s{padding:8px 10px}
 .nomap{max-width:34ch;margin:0 auto;padding:80px 20px;text-align:center;color:var(--muted)}
+/* map choices: state, color counties by, topics */
+#layerList select{width:100%;min-height:42px;padding:6px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--ink);font:14px var(--sans)}
+.panel label.mfs{display:block;min-height:0;margin:10px 0 5px;font-weight:600}
+#mfRate[hidden]{display:none}#mfLegend{margin:8px 0 2px}#mfLegend .muted-s{margin:6px 0}
+.mfkey{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--soft)}
+.mfchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}.mfchips button{min-height:36px;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--soft);font:12.5px var(--sans);text-align:left;cursor:pointer}
+.mfchips button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+#mfFlag .flagonly{margin:0 0 4px 26px;padding:0;border:0}.mfpilot summary{min-height:36px;font-size:13px;cursor:pointer}
+.mftip .maplibregl-popup-content{background:var(--card);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font:12.5px/1.4 var(--sans)}
+.mftip .maplibregl-popup-tip{border-top-color:var(--card);border-bottom-color:var(--card)}
+#map{position:relative}.mapkey{position:absolute;left:10px;top:10px;z-index:2;max-width:min(300px,calc(100% - 70px));padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:rgba(10,12,15,.88);font-size:12.5px;pointer-events:none}.mapkey[hidden]{display:none}.mapkey b{display:block;margin-bottom:5px}.mfkey span{display:inline-flex;align-items:center;gap:6px}

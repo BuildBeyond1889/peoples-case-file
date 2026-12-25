@@ -85,6 +85,8 @@ jobs:
           gh release upload lda-data lda-filings.tar.gz --clobber
       - name: Company family pages (every state; GLEIF and SEC links; awards, PACs, lobbying)
         run: python collector/families.py nat --cache nat-cache --sec nat-sec/sec --money --registers
+      - name: County totals for coloring the map
+        run: python collector/county_index.py nat
       - name: Previous build (for the row-count check)
         env:
           GH_TOKEN: ${{ github.token }}
