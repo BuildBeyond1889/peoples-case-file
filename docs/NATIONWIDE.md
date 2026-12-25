@@ -251,3 +251,9 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - Wells cover only the states in `meta.stats.well.by_state`; orphaned wells only the states whose files mark any.
 - `meta.county_index` names the columns. Without it (an older build) the page offers only the state filter and the usual county dots.
 - A new source: add its column to `COLS` in `county_index.py` and one line to `BY` in `site/nat.js`, under its topic.
+
+## Positions (2026-12-25)
+
+- `national.Shapes` judges every position by the county's real outline (the Census file coal permits already use): drawn within 10 km of it, or 30 km when the point is in no county at all (open water). Before, each county was a circle, which hid about 12,000 sites that were inside long or odd-shaped counties and drew about 3,000 that were not.
+- Records without a current county code go to the county that contains them, not the one with the nearest centre.
+- If the outline file can't be read, the old circle is used and the log says so.

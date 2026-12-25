@@ -1,4 +1,5 @@
 """Tests for the national layer: flag rules, location checks, privacy (suppressions, contact columns), publish check."""
+from unittest import mock
 import os as _os
 _os.environ['TPC_TEST'] = '1'   # blocked-file messages in tests are expected, not GitHub errors
 import json, os, shutil, sys, tempfile, unittest
@@ -76,6 +77,25 @@ class Flags(unittest.TestCase):
 
 
 class Location(unittest.TestCase):
+    def test_real_outlines(self):
+        """An L-shaped county beside a small one, with open water to the east."""
+        def f(i, *pts):
+            return {'properties': {'PWSID': i}, 'geometry': {'type': 'Polygon', 'coordinates': [[list(p) for p in pts + pts[:1]]]}}
+        big, small = '99001', '99003'
+        cty = {big: {'fips': big, 'center': [-90.9, 40.5], 'radius_km': 30}, small: {'fips': small, 'center': [-90.3, 40.6], 'radius_km': 20}}
+        shp = N.Shapes(N.Areas([f(big, (-91, 40), (-91, 41), (-90.8, 41), (-90.8, 40.2), (-89, 40.2), (-89, 40)), f(small, (-90.8, 40.2), (-90.8, 41), (-90, 41), (-90, 40.2))]))
+        with mock.patch.object(N, 'SHAPES', shp), mock.patch.dict(N._BY_STATE, {}, clear=True):
+            ok = lambda i, x, y: N.loc_ok(cty[i], (x, y))  # noqa: E731
+            self.assertEqual(ok(big, -89.1, 40.1), 1)             # the far end of the L: 150 km from the centre, but inside
+            self.assertEqual(ok(big, -90.3, 40.6), 0)             # deep in the other county, though only 50 km from the centre
+            self.assertEqual(ok(big, -90.75, 40.6), 1)            # 4 km over the line
+            self.assertEqual(ok(big, -88.7, 40.1), 1)             # 25 km out over water
+            self.assertEqual(ok(big, -88.5, 40.1), 0)             # 42 km out
+            self.assertEqual(N.nearest(cty, '99', (-90.2, 40.1)), big)       # nearer the small county's centre, inside the big one
+            self.assertAlmostEqual(shp.km_outside(big, (-91.1, 40.5)), 8.46, 1)
+            self.assertEqual(shp.km_outside(big, (-90.9, 40.9)), 0)
+        self.assertEqual(N.loc_ok(cty[big], (-89.1, 40.1)), 0)                # without outlines: the old circle
+
     def test_loc_ok(self):
         self.assertEqual(N.loc_ok(CTY['21095'], (-83.3, 36.9)), 1)
         self.assertEqual(N.loc_ok(CTY['21095'], (-90.0, 40.0)), 0)

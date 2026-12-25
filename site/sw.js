@@ -1,5 +1,5 @@
 // Network-first shell cache. Bump CACHE on every release (and ?v=N in index.html).
-const CACHE = 'pcf-v85';
+const CACHE = 'pcf-v86';
 const SHELL = ['./', 'index.html', 'style.css?v=36', 'app.js?v=48', 'graph.js?v=5', 'path.js?v=4', 'nat.js?v=46', 'manifest.webmanifest', 'data/sample.geojson', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

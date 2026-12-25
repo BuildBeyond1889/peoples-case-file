@@ -257,11 +257,68 @@ def counties(gaz_path):
 _BY_STATE = {}
 
 
+class Shapes:
+    """The counties' real outlines (Census cartographic boundary file). SHAPES holds one while main() runs; without it
+    (the file could not be read) positions are judged by the older, coarser circle around each county's centre."""
+    LAND_KM, WATER_KM = 10, 30
+
+    def __init__(self, areas):
+        self.areas, self.parts, self.core = areas, defaultdict(list), {}
+        for pid, _, rings in areas.parts:
+            self.parts[pid].append(rings)
+
+    def at(self, xy, st2=None):
+        """The county that contains the point (in state st2, when given), or None."""
+        got = [f for f in self.areas.containing(*xy) if not st2 or f[:2] == st2]
+        return min(got) if got else None
+
+    def km_outside(self, f, xy):
+        """How far the point lies from the county's outline, 0 inside it. Flat-earth maths: fine at these distances."""
+        if f in self.areas.containing(*xy):
+            return 0.0
+        return self.edge(f, xy)
+
+    def edge(self, f, xy):
+        x, y = xy
+        k, best = math.cos(math.radians(y)), float('inf')
+        for rings in self.parts[f]:
+            for ring in rings:
+                ax, ay = (ring[-1][0] - x) * k, ring[-1][1] - y
+                for p in ring:
+                    bx, by = (p[0] - x) * k, p[1] - y
+                    dx, dy = bx - ax, by - ay
+                    q = dx * dx + dy * dy
+                    t = max(0.0, min(1.0, -(ax * dx + ay * dy) / q)) if q else 0.0
+                    d = (ax + t * dx) ** 2 + (ay + t * dy) ** 2
+                    if d < best:
+                        best = d
+                    ax, ay = bx, by
+        return math.sqrt(best) * 111.2
+
+    def ok(self, c, xy):
+        """On land: within LAND_KM of its county. Over open water (platforms, islands, piers), where outlines stop at
+        the shore: within WATER_KM."""
+        f = c['fips']
+        if f not in self.core:           # how far around the centre is certainly inside the county
+            self.core[f] = 0.98 * self.edge(f, c['center']) if self.at(c['center'], None) == f else 0
+        if km(xy, c['center']) < self.core[f]:
+            return True
+        here = self.areas.containing(*xy)
+        return f in here or self.edge(f, xy) <= (self.LAND_KM if here else self.WATER_KM)
+
+
+SHAPES = None
+
+
 def nearest(cty, st2, xy):
-    """County in state st2 (2-digit FIPS) whose centre is nearest xy. Used only when a record's county code is no
-    longer current (Connecticut's 2022 planning regions, Alaska's 2019 split), never to override a valid code."""
+    """County in state st2 (2-digit FIPS) that contains xy, else the one whose centre is nearest. Used only when a record's
+    county code is no longer current (Connecticut's 2022 planning regions, Alaska's 2019 split), never to override a valid code."""
     if not xy or not st2:
         return None
+    if SHAPES:
+        f = SHAPES.at(xy, st2)
+        if f in cty:
+            return f
     if not _BY_STATE:
         for k, c in cty.items():
             _BY_STATE.setdefault(k[:2], []).append(c)
@@ -287,10 +344,12 @@ def place_county(cty, by_name, st_fips, code, state, county_name, xy):
 
 
 def loc_ok(cty, xy):
-    """Coordinates inside (or near) their county. Coarse: distance from the county's internal point against the
-    radius of a circle with the county's area. Far-off points are kept in the county list but not drawn on the map."""
+    """Coordinates inside (or near) their county, by its real outline. Far-off points are kept in the county list but not
+    drawn on the map. Without outlines: distance from the county's centre against a circle with the county's area."""
     if not xy or not cty:
         return 0
+    if SHAPES and cty['fips'] in SHAPES.parts:
+        return 1 if SHAPES.ok(cty, xy) else 0
     r = cty['radius_km']
     return 1 if km(xy, cty['center']) <= max(2.5 * r, r + 30) else 0
 
@@ -1059,6 +1118,13 @@ def main(argv):
         log('SDWA download failed (water systems left out this run):', repr(e))
 
     cty, by_name, st_fips = counties(p['gaz'])
+    global SHAPES
+    try:
+        import coal_permits
+        SHAPES = Shapes(coal_permits.county_areas(cache, [yr, yr - 1, yr - 2]))
+    except Exception as e:
+        SHAPES = None
+        log('County outlines not available (positions judged by the coarser circle this run):', repr(e))
     coal, s_coal = {}, {'error': 'not downloaded'}
     try:
         import coal_permits
@@ -1188,7 +1254,7 @@ def main(argv):
             'land': 'Mining plans, exploration notices and coal cases on federal land as the Bureau of Land Management lists them, one row per case number, with the one holder BLM names. Names that may be individuals, and the titles of their cases, are withheld. Split-estate consents and closed cases with no company named are counted, not listed.',
             'own': 'Owners, operators and parent companies as reported to EPA programs or state agencies (FRS). They can be old, and one site ID can cover several businesses. Only names that are plainly a company or a government body are kept.',
             'cases': 'Formal enforcement cases EPA led, one row per case number. Amounts are for the whole case, which can cover many sites and name many parties: never add them up per site or per party. Parties that may be individuals are counted, not named, and case titles are not shown.',
-            'location': 'loc_ok = 0 when a record\'s coordinates are far outside its county; such records are listed but not drawn on the map.',
+            'location': ('loc_ok = 0 when a record\'s coordinates are more than 10 km outside its county\'s outline (30 km over open water); such records are listed but not drawn on the map.' if SHAPES else 'loc_ok = 0 when a record\'s coordinates are far outside its county; such records are listed but not drawn on the map.'),
             'county_from': 'c = the agency\'s county code, n = the agency\'s county name, l = estimated: the nearest county to the record\'s coordinates (within its state when known).',
             'penalties': 'Site penalties are ECHO\'s 5-year totals; one action can cover several sites. County totals count sites with the same amount and the same last formal-action date once (an estimate).',
             'joins': 'Official IDs only: FRS, MSHA mine ID, TRI ID, PWSID, county FIPS.',
