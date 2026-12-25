@@ -135,7 +135,7 @@ def check(nat, prev_meta=None, today=None):
             if EMAIL.search(v) or PHONE.search(v):
                 hits['email' if EMAIL.search(v) else 'phone'].append('search')
                 break
-    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu')):       # OSHA inspections and wage cases (collector/osha.py, wage.py), one file per county that has any
+    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we')):       # OSHA inspections and wage cases (collector/osha.py, wage.py), one file per county that has any
         cols = meta['cols'].get(sect)
         if not cols:
             continue
@@ -199,7 +199,7 @@ def check(nat, prev_meta=None, today=None):
                     probs.append(f'wp/{fn}: a page in the wrong bundle')
                 if any(names.get(x, 0) != x or not epa_companies.legal(x, ()) for x in [d['name'], *d['also']]):
                     hits['epa_names'].append('wp/' + fn)
-                if any(len(r) != len(w['cols'][t]) for t in ('osha', 'wage', 'care', 'nuke') if t in d for r in d[t]['rows']) or not any(d.get(t) for t in ('osha', 'wage', 'care', 'nuke')):
+                if any(len(r) != len(w['cols'][t]) for t in ('osha', 'wage', 'care', 'nuke', 'well') if t in d for r in d[t]['rows']) or not any(d.get(t) for t in ('osha', 'wage', 'care', 'nuke', 'well')):
                     hits['columns'].append('wp/' + fn)
                 for v in strings(d):
                     if EMAIL.search(v) or PHONE.search(v):
@@ -220,7 +220,7 @@ def check(nat, prev_meta=None, today=None):
         probs.append('wp/: the number of pages does not match meta.json')
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wh/', 'nh/', 'nu/', 'wp/')) else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wh/', 'nh/', 'nu/', 'we/', 'wp/')) else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:
