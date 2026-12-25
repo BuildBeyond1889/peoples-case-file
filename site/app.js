@@ -71,6 +71,7 @@
 
   let meta = { sample: true, pulled: null };
   let families = {};      // controller_id -> family
+  const onMap = (f) => !f.properties.off_county_km;   // MSHA's position is far outside the mine's county: records shown, dot not drawn (collect.py)
   let mineById = {};      // msha mine id -> feature
   let facFeatures = [], triFeatures = [];
   const water = {};       // area id -> {label, systems}
@@ -114,7 +115,8 @@
     triFeatures = (byLayer.tri || { features: [] }).features;
 
     for (const L of LAYERS) {
-      const data = byLayer[L.id] || { type: 'FeatureCollection', features: [] };
+      let data = byLayer[L.id] || { type: 'FeatureCollection', features: [] };
+      if (L.id === 'mines') data = { ...data, features: data.features.filter(onMap) };
       L.data = data; L.failed = failed.has(L.id); L.count = data.features.length;
       if (!L.count) L.on = false;
       if (L.id === 'ej') { ejData = data; ejScore(); }
@@ -441,6 +443,7 @@
       ${meta.sample ? '<p><span class="sample">SAMPLE</span></p>' : ''}
       <p class="eyebrow">${esc(String(p.kind || 'Mine').replace(p.status || '\u0000', mineStatus(p.status)).toUpperCase())}</p>
       <h2 class="card-title">${esc(p.name)}</h2>
+      ${p.off_county_km ? `<p class="note">Not drawn on the map. MSHA lists this mine in Harlan County but gives a position about ${num(Math.round(p.off_county_km * 0.621371))} miles outside it. One of the two is wrong or out of date.</p>` : ''}
       ${violStats(v, 'at this mine')}
       ${fairHtml(parse(p.fair, null))}
       ${p.operator ? `<div class="row"><span class="lbl">Operator now</span><span>${esc(p.operator)}</span></div>` : ''}
@@ -948,9 +951,9 @@
       const fam = families[famState.cid];
       pendingMap = () => {
         if (id === '__all') {
-          const pts = (fam.mines || []).map((x) => mineById[x.id]?.geometry.coordinates).filter(Boolean);
+          const pts = (fam.mines || []).map((x) => mineById[x.id]).filter((f) => f && onMap(f)).map((f) => f.geometry.coordinates);
           if (pts.length) mapMade.then(() => { const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0])); freeMap().fitBounds(b, { padding: 60, maxZoom: 13 }); }, () => {});
-        } else { const f = mineById[id]; if (f) { mapMade.then(() => freeMap().flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {}); showMine(f.properties); } }
+        } else { const f = mineById[id]; if (f) { if (onMap(f)) mapMade.then(() => freeMap().flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {}); showMine(f.properties); } }
       };
       location.hash = '#map';
     }
@@ -1351,7 +1354,7 @@ Everything below is what the site showed, built only from public records. “Lin
     const mine = e.target.closest('[data-mine]');
     if (mine && mineById[mine.dataset.mine]) {
       const f = mineById[mine.dataset.mine];
-      mapMade.then(() => freeMap().flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {});
+      if (onMap(f)) mapMade.then(() => freeMap().flyTo({ center: f.geometry.coordinates, zoom: 13 }), () => {});
       showMine(f.properties);
     }
   });

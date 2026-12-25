@@ -607,6 +607,44 @@ def _in_geom(x, y, g):
     return False
 
 
+OFF_COUNTY_KM = 10
+
+
+def km_outside(pt, g):
+    """How far a point lies outside an area (0 inside it), in km. Flat-earth maths: fine at county size."""
+    from math import cos, hypot, radians
+    x, y = pt
+    if _in_geom(x, y, g):
+        return 0.0
+    k, best = cos(radians(y)), None
+    for poly in (g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]):
+        for ring in poly:
+            for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+                ax, bx, ay, by = (ax - x) * k, (bx - x) * k, ay - y, by - y
+                dx, dy = bx - ax, by - ay
+                q = dx * dx + dy * dy
+                t = max(0, min(1, -(ax * dx + ay * dy) / q)) if q else 0
+                d = hypot(ax + t * dx, ay + t * dy)
+                best = d if best is None or d < best else best
+    return best * 111.2
+
+
+def mark_off_county(mines, outline=None):
+    """MSHA lists these mines in Harlan County, but for some gives a position in another county or state. Either can be
+    wrong, so a mine more than OFF_COUNTY_KM outside keeps its records and is not drawn or matched to anything by place."""
+    if outline is None:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'harlan_outline.json'), encoding='utf-8') as f:
+            outline = json.load(f)['geometry']
+    n = 0
+    for m in mines:
+        d = km_outside(m['geometry']['coordinates'], outline)
+        if d > OFF_COUNTY_KM:
+            m['properties']['off_county_km'] = round(d)
+            n += 1
+    log(f'Mines: {n} of {len(mines)} have a position more than {OFF_COUNTY_KM} km outside the county; not drawn')
+    return n
+
+
 def ky_permits(mines, facilities, bbox):
     """Kentucky Division of Mine Permits: permitted mine areas (polygons) with permit number and permittee.
     A mine and an EPA site inside the same permit area are tied by a state record, not just distance."""
@@ -623,6 +661,7 @@ def ky_permits(mines, facilities, bbox):
         if len(page) < 1000:
             break
         offset += 1000
+    feats = [f for f in feats if str((f.get('properties') or {}).get('PermitNo') or '').strip()]   # one state record has no permit number and covers land all over Kentucky: it ties nothing to anything
     def rec(p):
         d = p.get('DATE_ISS')
         return {'permit': p.get('PermitNo'), 'permittee': (p.get('PER_NAME') or '').strip() or None,
@@ -647,6 +686,8 @@ def ky_permits(mines, facilities, bbox):
         return sorted(res, key=lambda r: r['flag'] == 'TRNS')
     nm = nf = 0
     for m in mines:
+        if m['properties'].get('off_county_km'):
+            continue
         hit = within(*m['geometry']['coordinates'])
         if hit:
             m['properties']['ky_permits'] = hit
@@ -670,6 +711,7 @@ def link_mines_epa(mines, facilities, max_m=500):
     No shared official ID exists between the two systems, so every match is INFERRED and labelled:
     it needs location (within max_m) plus a coal-mining permit code or a shared distinctive name word."""
     grid = {}
+    mines = [m for m in mines if not m['properties'].get('off_county_km')]
     for m in mines:
         x, y = m['geometry']['coordinates']
         grid.setdefault((round(x, 2), round(y, 2)), []).append(m)
@@ -2274,6 +2316,7 @@ def main():
     feats, families = [], []
     try:
         feats, families = msha(AREAS)
+        report['mines_off_county'] = mark_off_county(feats)
         write_json('families.json', families)
         report['msha'] = {'mines': len(feats), 'families': len(families)}
     except Exception as e:
