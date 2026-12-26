@@ -28,7 +28,7 @@ jobs:
           python-version: '3.12'
       - name: Test publication rules
         run: python -m unittest discover -s collector -p 'test_*.py'
-      - name: Last good copies (EPA owners, OSHA, wage cases, nursing homes, nuclear, oil and gas wells), used only when a new one can't be read
+      - name: Last good copies (EPA owners, OSHA, wage cases, nursing homes, nuclear, oil and gas wells, power plants), used only when a new one can't be read
         uses: actions/cache@v4
         with:
           path: |
@@ -38,6 +38,7 @@ jobs:
             nat-cache/care_build.json.gz
             nat-cache/nuke_build.json.gz
             nat-cache/well_build.json.gz
+            nat-cache/plant_build.json.gz
             nat-cache/wells/*_sums.json.gz
           key: lastgood-${{ github.run_id }}
           restore-keys: lastgood-
@@ -54,7 +55,10 @@ jobs:
         run: python collector/homes.py nat --cache nat-cache --drop-raw
       - name: Nuclear plants and enforcement actions (left out this run if the files can't be read)
         continue-on-error: true
-        run: python collector/nuclear.py nat --cache nat-cache --drop-raw
+        run: python collector/nuclear.py nat --cache nat-cache
+      - name: Power plants (reads the EIA file the nuclear step used, then deletes it; left out this run if the files can't be read)
+        continue-on-error: true
+        run: python collector/plants.py nat --cache nat-cache --drop-raw
       - name: Oil and gas wells (each state on its own; one that can't be read keeps its last good copy)
         continue-on-error: true
         run: python collector/wells.py nat --cache nat-cache --drop-raw
@@ -160,7 +164,7 @@ jobs:
           python - <<'EOF'
           import json, os
           m = json.load(open('nat/meta.json'))
-          keep = [s['file'] for s in m['sources'].values() if s.get('raw_published') and s.get('file')]   # GLEIF, SEC, FEC and LDA entries name no single file
+          keep = [s['file'] for s in m['sources'].values() if s.get('raw_published') and s.get('file') and os.path.exists(os.path.join('nat-cache', s['file']))]   # GLEIF, SEC, FEC and LDA entries name no single file
           open('raw-files.txt', 'w').write('\n'.join(os.path.join('nat-cache', f) for f in keep))
           json.dump(m['sources'], open('national-raw-manifest.json', 'w'), indent=1)
           EOF

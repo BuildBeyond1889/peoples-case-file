@@ -280,6 +280,10 @@ body.on-county #navMap,body.on-county #navHome{background:none;color:var(--muted
 .natlist{list-style:none;margin:8px 0 0;padding:0}
 .natlist li{border-top:1px solid var(--line)}
 .natlist li>span{display:flex;justify-content:space-between;gap:10px;padding:10px 0;font-size:13.5px}
+.natlist li:has(>.count){display:flex;justify-content:space-between;gap:14px;padding:10px 0;font-size:13.5px}
+.natlist li:has(>.count)>span{display:block;padding:0}
+.natlist li>.count{text-align:right;flex:none;max-width:45%}
+@media (max-width:640px){.natlist li .count{white-space:normal;text-align:right;max-width:45%;flex:none}}
 .natlist button{width:100%;display:flex;justify-content:space-between;gap:10px;text-align:left;min-height:44px;padding:8px 0;background:transparent;border:0;color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer}
 .natlist button:hover{color:#C8E1EC}
 .natlist .count{white-space:nowrap;align-self:center}

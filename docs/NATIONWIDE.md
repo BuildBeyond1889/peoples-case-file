@@ -245,9 +245,18 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **Joined companies:** two records of one company can carry the same wells; the page shows them once (`renderCompany` in `site/nat.js`).
 - **Recounted 2026-12-24** from the original files with separate code: 1,602,148 wells, 483 counties, 28,363 company names, no differences by state or county (Kentucky, North Dakota and Wyoming by state only).
 
+## Power plants (2026-12-25)
+
+- **`collector/plants.py`**, after nuclear (same EIA-860 file, which this step then deletes) and before the company pages. Writes `nat/pp/<FIPS>.json`, `plant_*` counts and `plant_rows.json.gz`. The file has contact columns, so the raw copy is never published.
+- **Sources:** EIA-860 (public domain, credit EIA) and EPA eGRID (newest workbook on EPA's page). Joined by EIA plant code only. EIA answers the collector's own named user agent; it refuses anonymous scripts, so don't test its site by hand.
+- **Names:** `epa_owners.company_name`; or EIA's own type says municipal, cooperative, district, state or federal; or 100 MW or more with a power word and no first name (`epa_owners.power_name`); or `plants.BIG`, read by hand. `plants.may_show` is the same rule for `check_national.py`, which is why the operator's and owners' types are published. Under 100 MW a plant's own name goes when its operator's does.
+- **Shares** are weighted by unit size. **Pollution** is eGRID's unadjusted plant total (`UNCO2`, `UNSO2`, `UNNOX`). A company's CO2 adds only plants it runs.
+- **No page:** names without a legal form (Tennessee Valley Authority, PacifiCorp, Basin Electric Power Coop) are on county pages only, by the matching rule.
+- **First build:** 14,327 plants that can run (1,376,742 MW, the same as EIA's sheet), 1,903 only planned, 4 with no county.
+
 ## Map choices (state, color counties by)
 
-- `collector/county_index.py` writes `nat/cty.json`: 15 totals per county, copied from each county file's `counts`. It runs after `families.py`; `check_national.py` rereads a spread of counties against it. `null` is no data, `0` is a real zero.
+- `collector/county_index.py` writes `nat/cty.json`: 18 totals per county, copied from each county file's `counts`. It runs after `families.py`; `check_national.py` rereads a spread of counties against it. `null` is no data, `0` is a real zero.
 - Wells cover only the states in `meta.stats.well.by_state`; orphaned wells only the states whose files mark any.
 - `meta.county_index` names the columns. Without it (an older build) the page offers only the state filter and the usual county dots.
 - A new source: add its column to `COLS` in `county_index.py` and one line to `BY` in `site/nat.js`, under its topic.

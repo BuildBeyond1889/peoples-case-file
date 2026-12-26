@@ -55,7 +55,7 @@
       default: return { text: '', tag: '', src: [] };
     }
   }
-  const KIND = { c: 'mine controller (MSHA)', o: 'mine operator (MSHA)', p: 'parent company reported to EPA', e: 'company name in EPA records', w: 'company name in Labor Department, Medicare, nuclear or well records', f: 'corporate family', lei: 'global company register entry', cik: 'SEC filer' };
+  const KIND = { c: 'mine controller (MSHA)', o: 'mine operator (MSHA)', p: 'parent company reported to EPA', e: 'company name in EPA records', w: 'company name in Labor Department, Medicare, nuclear, well or power plant records', f: 'corporate family', lei: 'global company register entry', cik: 'SEC filer' };
 
   // H: { e, n, src, companies(q) -> [{ key, name, what }], label(key) -> { key, name } | null }
   function render(el, ix, a, b, H) {
@@ -83,7 +83,7 @@
     el.innerHTML = `<div class="fp-wrap prose wide"><div class="fp-crumb"><a href="#">Home</a> / <span>How two companies are connected</span></div>
       <header><p class="eyebrow">CONNECTIONS</p><h1 class="serif">How are they connected?</h1></header>
       <div class="pt-pick">${field(0)}${field(1)}</div><div class="pt-out" aria-live="polite">${result()}</div>
-      <p class="note">Not legal advice. Covers companies with a page here: mine controllers and operators, parents of toxic-release facilities, and company names in EPA’s, Labor Department, Medicare, nuclear and state well records (the last four only when a register, SEC filing or federal award ties them to another company). Two companies with the same name can share a page that is only a name. People are never included. <a href="#how">How this works</a> · <a href="#corrections">Request a correction</a>.</p></div>`;
+      <p class="note">Not legal advice. Covers companies with a page here: mine controllers and operators, parents of toxic-release facilities, and company names in EPA’s, Labor Department, Medicare, nuclear, state well and power plant records (the last five only when a register, SEC filing or federal award ties them to another company). Two companies with the same name can share a page that is only a name. People are never included. <a href="#how">How this works</a> · <a href="#corrections">Request a correction</a>.</p></div>`;
     const out = el.querySelector('.pt-out');
     out.onclick = (ev) => { const l = ev.target.closest('[data-lv]');
       if (l) { at = +l.dataset.lv; pick = 0; out.innerHTML = result(); out.querySelector(`[data-lv="${at}"]`).focus(); }

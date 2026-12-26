@@ -217,6 +217,7 @@ LABOR = {'osha': ('insp', 'date', ('viol', 'serious', 'willful', 'repeat', 'open
          'wage': ('case', 'end', ('viol', 'workers', 'back', 'penalty', 'minors')),
          'nuke': ('id', 'date', ('viol', 'site', 'counted')),                  # nuclear (NRC, EIA): one row per plant it runs or owns, one per enforcement action that names it
          'well': ('id', 'date', ('wells', 'active', 'idle', 'orphan', 'plugged', 'new', 'other', 'first')),      # oil and gas wells (state files): one row per county and company
+         'plant': ('id', 'date', ('run', 'own', 'run_mw', 'own_mw', 'co2')),      # power plants (EIA, eGRID): one row per plant and company
          'care': ('ccn', 'fined', ('harm', 'ij', 'fined', 'abuse'))}       # nursing homes (Medicare): one row per home and company
 CARE_MAX = 400
 STORE_NO = re.compile(r'[\s,]*#\s*\d+$')         # 'MENARDS INC #3102': the number is a store's, not part of the company's name
@@ -228,6 +229,9 @@ def labor_sort(v, sect):
     v.sort(key=lambda r: (r[d], r[i]), reverse=True)
     if sect == 'well':                 # most wells first
         v.sort(key=lambda r: (-r['wells'] - r['first'], r['id']))
+        return v
+    if sect == 'plant':                # biggest first, working ones before planned ones
+        v.sort(key=lambda r: (-r['mw'], -r['new_mw'], r['id']))
         return v
     v.sort(key=lambda r: not (r['stake'] if sect == 'care' else r['site'] if sect == 'nuke' else r['viol'] or r.get('deaths')))
     return v
@@ -259,6 +263,12 @@ def osha_link(rows, who, eco, words, rest=None, sect='osha'):
     return dict(out)
 
 
+def total(v):
+    """A sum; megawatts keep one decimal."""
+    s = sum(v)
+    return round(s, 1) if isinstance(s, float) else s
+
+
 def osha_block(v, most, sect='osha'):
     """Totals over every matched inspection (or wage case), and the first ones as a table."""
     c = list(v[0]) if v else []
@@ -266,7 +276,7 @@ def osha_block(v, most, sect='osha'):
     if sect == 'care':                # a lender's or supplier's page never adds up the fines of homes it doesn't own or run
         w, most = [r for r in v if r['stake']], CARE_MAX
     return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': len(w) if sect == 'care' else sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v if r['state']})},
-                **{k: sum(r[k] for r in w) for k in LABOR[sect][2]})
+                **{k: total(r[k] for r in w) for k in LABOR[sect][2]})
 
 
 def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
@@ -409,7 +419,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             p['same'] = sorted(by_legal.get(p['legal'], ())) + [e] * (e in eco)
             for t in p['same']:
                 wtwins[t].append(k)
-    # The pages that are only a name (EPA's records; Labor Department, Medicare, nuclear and state well records). `alone`: see corporate.unique_match.
+    # The pages that are only a name (EPA's records; Labor Department, Medicare, nuclear, state well and power plant records). `alone`: see corporate.unique_match.
     bare = {k: {'names': {p['name']}, 'states': p['states'], 'live_states': p['states'], 'alone': True} for k, p in [*eco.items(), *only.items()]}
     single = {k: bare[k] for k, p in [*eco.items(), *only.items()] if not p['same']}
     sec = corporate.load_sec(sec_dir) if sec_dir and os.path.isdir(os.path.join(sec_dir, 'c')) else None
@@ -450,7 +460,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     src_l = {'osha': {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}, 'wage': {k: v for k, v in meta['sources'].items() if k == 'whd'},
              'care': {k: v for k, v in meta['sources'].items() if k.startswith('nh_')},
              'nuke': {k: v for k, v in meta['sources'].items() if k.startswith('nrc_') or k == 'eia860'},
-             'well': {k: v for k, v in meta['sources'].items() if k.startswith('wells_')}}
+             'well': {k: v for k, v in meta['sources'].items() if k.startswith('wells_')},
+             'plant': {k: v for k, v in meta['sources'].items() if k in ('eia860', 'egrid')}}
     # companies EPA's record names at the same site
     at, lead_of = defaultdict(list), lambda k: groups[k]['lead'] if k in groups else k
     for k, v in epa.items():
@@ -478,7 +489,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['beside_total'] = len(v)
         same = only[key]['same'] if key in only else (eco[key]['same'] if key in eco else twins.get(key, [])) + wtwins.get(key, [])
         if same:
-            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'nuclear': len(only[k]['nuke']), 'wells': sum(r['wells'] + r['first'] for r in only[k]['well']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
+            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'nuclear': len(only[k]['nuke']), 'wells': sum(r['wells'] + r['first'] for r in only[k]['well']), 'plants': len(only[k]['plant']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
 
     def tie(key, obj, flat=False):
         """What the registers, SEC filings, awards, PAC and lobbying records say, where matched, with their sources."""
@@ -682,7 +693,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             keys.add(k)
     OC.save(nat, wdone, lcols)
     w_of = {p['legal']: k for k, p in only.items()}
-    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we')):
+    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we'), ('plant', 'pp')):
         if sect in lcols:
             at = left[sect]['at']
             stats[sect + '_named_links'] = OC.mark(nat, sub, sect, cols[sect], lambda nm, st: (lambda v: w_of.get(v) if isinstance(v, str) else lead_of(v[0]) if v else None)(at.get((nm, st))), keys | set(wdone))
@@ -746,6 +757,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                         'with_wage': stats['wage_pages'], 'wage_cases_on_pages': stats['wage_rows'], 'employer_wage_cases': stats['w_wage'],
                         'with_homes': stats['care_pages'], 'home_links_on_pages': stats['care_links'], 'employer_home_links': stats['w_care'], 'care_county_names_linked': stats['care_named_links'],
                         'with_nuclear': stats['nuke_pages'], 'employer_nuclear_links': stats['w_nuke'],
+                        'with_plants': stats['plant_pages'], 'employer_plant_links': stats['w_plant'], 'plant_county_names_linked': stats['plant_named_links'],
                         'with_wells': stats['well_pages'], 'employer_wells': stats['w_well'], 'well_county_names_linked': stats['well_named_links'], 'wage_county_names_linked': stats['wage_named_links'],
                         'employer_names': stats['w'], 'employer_names_multi_state': stats['w_multi'], 'employer_inspections': stats['w_osha'], 'osha_county_names_linked': stats['osha_named_links'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],

@@ -421,6 +421,22 @@ def get(url):
         time.sleep(wait)
 
 
+def eia_file(cache, age):
+    """The newest yearly EIA-860 file: (path, source note)"""
+    yr = int(N.TODAY[:4])
+    for y in (yr, yr - 1, yr - 2):                            # for a year that isn't out, the site sends a web page, not an error
+        try:
+            ep, em = N.download('eia860', N.SOURCES['eia860'][1].format(year=y), cache, age)
+        except urllib.error.HTTPError:
+            continue
+        if zipfile.is_zipfile(ep):
+            em['year'] = y
+            em['title'] = em['title'].format(year=y)
+            return ep, em
+        os.remove(ep)
+    raise RuntimeError('no EIA-860 file found')
+
+
 def fresh(cache, age):
     """Download and build. -> (listed, named, counts, stats, sources, raw file paths)"""
     keep = os.path.join(cache, 'nrc_pages.json')
@@ -448,18 +464,7 @@ def fresh(cache, age):
     d = json.loads(b)
     note = {'file': 'nrc_pages.json', 'bytes': len(b), 'sha256': hashlib.sha256(b).hexdigest(), 'pulled': dt.datetime.fromtimestamp(os.path.getmtime(keep), dt.timezone.utc).isoformat(timespec='seconds'), 'raw_published': False}
     yr = int(N.TODAY[:4])
-    for y in (yr, yr - 1, yr - 2):                            # for a year that isn't out, the site sends a web page, not an error
-        try:
-            ep, em = N.download('eia860', N.SOURCES['eia860'][1].format(year=y), cache, age)
-        except urllib.error.HTTPError:
-            continue
-        if zipfile.is_zipfile(ep):
-            em['year'] = y
-            em['title'] = em['title'].format(year=y)
-            break
-        os.remove(ep)
-    else:
-        raise RuntimeError('no EIA-860 file found')
+    ep, em = eia_file(cache, age)
     src = {'nrc_list': dict(note, title='NRC: power reactors, plants being decommissioned and fuel plants', url=UNITS),
            'nrc_matrix': dict(note, title='NRC: action matrix, ' + d['quarter'], url=MATRIX_PAGE),
            'nrc_actions': dict(note, title='NRC: escalated enforcement actions since 1996', url=ACTIONS.rstrip('/')), 'eia860': dict(em, api=em['url'], url=EIA_PAGE)}

@@ -29,6 +29,7 @@ TODAY = dt.date.today().isoformat()
 UA = 'PeoplesCaseFile/0.3 (public-records research; https://github.com/BuildBeyond1889/peoples-case-file)'
 CUT5 = str(int(TODAY[:4]) - 5) + TODAY[4:]
 
+EGRID_URL = 'https://www.epa.gov/egrid/download-data'      # the page; collector/plants.py finds the newest workbook on it
 SOURCES = {
     'echo': ('EPA ECHO Exporter (national)', 'https://echo.epa.gov/files/echodownloads/echo_exporter.zip'),
     'msha_mines': ('MSHA Mines', 'https://arlweb.msha.gov/OpenGovernmentData/DataSets/Mines.zip'),
@@ -52,6 +53,7 @@ SOURCES = {
     'nh_fine': ('Medicare: nursing home fines and payment denials', 'https://data.cms.gov/provider-data/dataset/g6vv-u9sr'),
     'nh_cite': ('Medicare: nursing home health citations', 'https://data.cms.gov/provider-data/dataset/r5ix-sfxw'),
     'eia860': ('EIA: form 860, power plant owners and shares, {year}', 'https://www.eia.gov/electricity/data/eia860/xls/eia860{year}.zip'),
+    'egrid': ('EPA eGRID: power plant output and air pollution, {year}', EGRID_URL),
     'gaz_zcta': ('Census Gazetteer, ZIP code areas', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_zcta_national.zip'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }

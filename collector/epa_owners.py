@@ -73,6 +73,16 @@ STATE = re.compile(r'^(alabama|alaska|arizona|arkansas|california|colorado|conne
                    r'rhode island|tennessee|texas|utah|vermont|virginia|washington|wisconsin|wyoming|puerto rico)$', re.I)
 
 
+POWER = re.compile(r'\b(energy|power|solar|renewables?|generat\w*|electric\w*|cogen\w*|wind|hydro\w*|storage|utilit\w+|light|biomass|geothermal|coop\w*)\b', re.I)
+ANY_FIRST = re.compile(r'\b(?:' + FIRST + r'|jane|alice|anne|ann|ruth|rose|judy|judith|joan|joyce|martha|marie|julie|heather|diane|christine|catherine|teresa|theresa|gloria|evelyn|cheryl|megan|andrea|jacqueline|hannah|'
+                       r'peter|henry|douglas|roy|philip|alan|allen|albert|willie|randy|howard|vincent|russell|bruce|keith|craig|todd|jesse|greg|larry|leo|leroy|clarence|earl|ernest|stanley|leonard|nathan|kyle|ethan|adam|aaron|ben|benjamin|jose|juan|luis|carlos|maria|sam|tim|terry|wayne|glenn?|dale|doug)\b', re.I)
+
+
+def power_name(s):
+    """A name with a power-industry word and no first name in it (collector/plants.py asks for 100 megawatts as well)."""
+    return bool(s and N.clean(s) == s and '@' not in s and POWER.search(s) and not ANY_FIRST.search(s) and not HONOR.search(s) and not FAMILY.search(s))
+
+
 PLACE = re.compile(r'\b(new|north|south|east|west|coast|park|water|valley|city|region\w*|area|bay|lake|river|rouge|division|div)\b', re.I)
 
 
