@@ -21,7 +21,16 @@ from collections import Counter, defaultdict
 import epa_companies as EC
 import epa_owners
 
-ROWS_MAX = 100
+ROWS_MAX = 500          # the longest list on one page: the page's filters only see what is listed
+# The kinds of record a page has, one letter each, so a search can be narrowed to one kind (site/nat.js: HAS).
+HAS = {'osha': 'O', 'wage': 'W', 'care': 'H', 'nuke': 'N', 'well': 'G', 'plant': 'P', 'pipe': 'L', 'facilities': 'T', 'epa_sites': 'E', 'epa_cases': 'C', 'coal': 'K', 'land': 'K'}
+
+
+def has(d):
+    """'MOW': mines, inspections and wage cases. Also A (federal contracts and grants) and B (PAC or lobbying)."""
+    m = d.get('money') or {}
+    out = {v for k, v in HAS.items() if d.get(k)} | ({'M'} if d.get('kind') in ('controller', 'operator') else set())
+    return ''.join(sorted(out | ({'A'} if m.get('usas') else set()) | ({'B'} if m.get('fec') or m.get('lda') else set())))
 
 
 def gather(osha=(), wage=(), care=(), nuke=(), well=(), plant=(), pipe=()):
@@ -85,7 +94,7 @@ def save(nat, pages, cols):
         d = pages[k]
         by[EC.bundle(k)][k] = d
         o, w = d.get('osha') or {}, d.get('wage') or {}
-        row = [k[2:], d['name'], o.get('total', 0), o.get('cited', 0), ' '.join(d['totals']['states']), w.get('total', 0), w.get('back', 0), (d.get('care') or {}).get('total', 0), (d.get('nuke') or {}).get('total', 0), (d.get('well') or {}).get('wells', 0) + (d.get('well') or {}).get('first', 0), (d.get('plant') or {}).get('total', 0), (d.get('pipe') or {}).get('total', 0)]
+        row = [k[2:], d['name'], o.get('total', 0), o.get('cited', 0), ' '.join(d['totals']['states']), w.get('total', 0), w.get('back', 0), (d.get('care') or {}).get('total', 0), (d.get('nuke') or {}).get('total', 0), (d.get('well') or {}).get('wells', 0) + (d.get('well') or {}).get('first', 0), (d.get('plant') or {}).get('total', 0), (d.get('pipe') or {}).get('total', 0), has(d)]
         for s in sorted(starts(d['name'])):
             find[s].append(row)
     box = defaultdict(dict)

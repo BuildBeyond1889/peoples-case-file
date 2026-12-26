@@ -662,14 +662,76 @@
     return s.join(' ');
   }
   const LIMIT = 150;
+  // Quick filters on long lists. Kind of list -> [group, label, test]: buttons in one group widen the list, different groups narrow it.
+  const since = (y) => `${new Date().getFullYear() - y}${new Date().toISOString().slice(4, 10)}`;
+  const EPAF = [[1, 'High-priority flag', (x) => x.level === 2], [1, 'Lower flag', (x) => x.level === 1], [2, 'Out of compliance in the last 3 years', (x) => x.qtrs_nc > 0], [3, 'Penalized, last 5 years', (x) => x.penalties_5y > 0]];
+  const CASEF = [...Object.entries(LAWS).map(([l, t]) => [1, cap(t), (x) => (x.laws || []).includes(l)]), [2, 'Federal penalty', (x) => x.federal > 0], [3, 'In court', (x) => !!x.court], [4, 'Last 5 years', (x) => +x.year >= new Date().getFullYear() - 5]];
+  const QF = {
+    flag: [...EPAF, [4, 'Readings over discharge limits', (x) => x.exceed_13q > 0]],
+    fac: [[0, 'Active', (x) => !!x.active], ...EPAF.map(([g, t, f]) => [g, t, (x) => f(x.epa || x)]), [4, 'Readings over discharge limits', (x) => (x.epa ? x.epa.readings_over_limits : x.exceed_13q) > 0], [5, 'Reports PFAS', (x) => !!x.pfas]],
+    esite: [[0, 'Named as owner', (x) => x.roles.includes('O')], [0, 'Named as operator', (x) => x.roles.includes('P')], [0, 'Named as parent company', (x) => x.roles.includes('C')], ...EPAF],
+    case: CASEF, ecase: CASEF,
+    permit: [[1, 'Ending within a year', (x) => pmKind(x.p) === 'soon'], [1, 'Past the end date, still in force', (x) => ['late', 'passed'].includes(pmKind(x.p))], [1, 'Expired', (x) => pmKind(x.p) === 'expired']],
+    mine: [[1, 'Active', (x) => x.status === 'Active'], [2, 'Cited in the last 5 years', (x) => x.last5 > 0], [3, 'Underground', (x) => x.type === 'Underground'], [3, 'Surface', (x) => x.type === 'Surface'], [3, 'Processing plants and other sites', (x) => x.type === 'Facility']],
+    coal: Object.entries(CP).map(([k, t]) => [1, cap(t.split(/[:(]/)[0].trim()), (x) => x.status === k]),
+    land: [...Object.entries(LC).map(([k, t]) => [1, cap(t) + 's', (x) => x.kind === k]), ...Object.entries(LS).map(([k, t]) => [2, cap(t), (x) => x.status === k])],
+    osha: [[1, 'Found violations', (x) => x.viol > 0], [2, 'Serious', (x) => x.serious > 0], [2, 'Repeat', (x) => x.repeat > 0], [2, 'Willful', (x) => x.willful > 0], [3, 'Death recorded', (x) => x.deaths > 0], [4, 'After a complaint', (x) => x.type === 'B'], [5, 'Last 3 years', (x) => x.date >= since(3)]],
+    wage: [[1, 'Found violations', (x) => x.viol > 0], [2, 'Back wages agreed', (x) => x.back > 0], [3, 'Child labor', (x) => x.minors > 0], [4, 'Repeat or willful', (x) => !!x.repeat]],
+    care: [[1, 'It owns, runs or manages the home', (x) => !!x.stake], [2, '1 star', (x) => x.rating === 1], [2, '2 stars', (x) => x.rating === 2], [3, 'Immediate-jeopardy citations', (x) => x.ij > 0], [4, 'Abuse icon', (x) => !!x.abuse], [5, 'Fined', (x) => x.fined > 0]],
+    nuke: [[1, 'Plants', (x) => !!x.site], [1, 'Enforcement actions', (x) => !x.site], [2, 'Fined', (x) => x.fine > 0]],
+    well: [[1, 'With orphaned wells', (x) => x.orphan > 0], [1, 'With idle wells', (x) => x.idle > 0], [1, 'With active wells', (x) => x.active > 0]],
+    plant: [...Object.entries(FU).filter(([k]) => k !== 'other').map(([k, t]) => [1, cap(t), (x) => (x.fuels || []).some((v) => v[0] === k)]), [2, 'Planned or being built', (x) => !!(x.new || []).length], [3, 'Coal ash site', (x) => !!x.ash]],
+    pipe: [[1, 'Spills and accidents', (x) => PK[x.what]], [1, 'Federal cases', (x) => !!PC[x.what]], [1, 'Gas systems', (x) => x.what === 'S'], [2, 'Significant', (x) => !!x.sig], [3, 'Killed or hospitalized', (x) => x.killed > 0 || x.hurt > 0], [4, 'Corrosion', (x) => PK[x.what] && x.cause === 'C'], [5, 'Last 5 years', (x) => x.what !== 'S' && x.date >= since(5)]],
+    tri: [[1, 'Carcinogens', (x) => x.carcinogen_lbs > 0], [2, 'PFAS', (x) => !!x.pfas]],
+    water: [[1, 'Health-based violations, last 5 years', (x) => x.health_last5 > 0], [2, 'Lead and copper rule violations', (x) => x.lead_copper > 0], [3, 'Open violations', (x) => x.open > 0]],
+    ej: [[1, 'Top fifth in the state', (x) => x.p_score >= 80]],
+  };
+  const lists = new Map(); let listNo = 0;                 // every list on the page: its rows, how to draw one, and what is picked
+  const rowState = (x) => (x.p && x.x ? '' : (byFips[x.fips] || {}).state || x.state || '');
   function table(rows, head, rowFn, id) {
     if (!rows.length) return '<p class="muted-s">None on record.</p>';
-    return `${rows.length > 12 ? `<input type="search" class="ffilter" data-filter="${id}" placeholder="${id === 'nl-ej' ? 'Filter by tract, e.g. 9710' : 'Filter by name or town'}">` : ''}
-      <ul class="natlist" id="${id}">${rows.slice(0, LIMIT).map(rowFn).join('')}</ul>
-      ${rows.length > LIMIT ? `<p class="muted-s" id="${id}-more">Showing ${LIMIT} of ${n(rows.length)}. <button type="button" class="linkbtn" data-more="${id}">Show all</button></p>` : ''}`;
+    const uid = id + '-' + (++listNo), long = rows.length > 12, kind = id.split('-')[1];
+    const chips = long ? (QF[kind] || []).map(([g, t, f], i) => [i, t, rows.filter(f).length]).filter(([, , k]) => k && k < rows.length) : [];
+    const by = {}; if (long) for (const x of rows) { const s = rowState(x); if (s) by[s] = (by[s] || 0) + 1; }
+    const sts = Object.keys(by).sort((a, b) => (STATES[a] || a).localeCompare(STATES[b] || b));
+    lists.set(uid, { rows, rowFn, qf: QF[kind] || [], on: new Set(), st: '', q: '', all: false });
+    return `${long ? `<div class="lf"><input type="search" class="ffilter" data-filter="${uid}" aria-label="Filter this list" placeholder="${kind === 'ej' ? 'Filter by tract, e.g. 9710' : 'Filter by name or town'}">${sts.length > 1 ? `<select class="ffilter lfst" data-lstate="${uid}" aria-label="State"><option value="">All ${n(sts.length)} states</option>${sts.map((s) => `<option value="${e(s)}">${e(STATES[s] || s)} (${n(by[s])})</option>`).join('')}</select>` : ''}
+        ${chips.length ? `<div class="mfchips" role="group" aria-label="Quick filters">${chips.map(([i, t, k]) => `<button type="button" aria-pressed="false" data-lchip="${uid}" data-i="${i}">${e(t)} <span>${n(k)}</span></button>`).join('')}</div>` : ''}<p class="muted-s lfn" id="${uid}-hit" aria-live="polite"></p></div>` : ''}
+      <ul class="natlist" id="${uid}">${rows.slice(0, LIMIT).map(rowFn).join('')}</ul>
+      ${long ? `<p class="muted-s" id="${uid}-more">${moreNote(uid, rows.length, Math.min(rows.length, LIMIT))}</p>` : ''}`;
+  }
+  const moreNote = (uid, hit, shown) => (hit > shown ? `Showing ${n(shown)} of ${n(hit)}. <button type="button" class="linkbtn" data-lmore="${uid}">Show all</button>` : '');
+  function hitNote(uid, hit) {
+    const l = lists.get(uid); if (!(l.on.size || l.st || l.q)) return '';
+    return `${hit ? `${n(hit)} of the ${n(l.rows.length)} listed match${hit === 1 ? 'es' : ''}.` : `None of the ${n(l.rows.length)} listed match.`} <button type="button" class="linkbtn" data-lclear="${uid}">Clear filters</button>`;
+  }
+  function drawList(uid) {
+    const l = lists.get(uid), ul = document.getElementById(uid); if (!l || !ul) return;
+    const groups = {}; for (const i of l.on) (groups[l.qf[i][0]] = groups[l.qf[i][0]] || []).push(l.qf[i][2]);
+    const rows = l.rows.filter((x) => (!l.st || rowState(x) === l.st) && Object.values(groups).every((g) => g.some((f) => f(x))));
+    let hit = rows.length, out;
+    if (l.q) { const tmp = document.createElement('ul'); tmp.innerHTML = rows.map(l.rowFn).join(''); const li = [...tmp.children].filter((x) => x.dataset.t.includes(l.q)); hit = li.length; out = (l.all ? li : li.slice(0, LIMIT)).map((x) => x.outerHTML); }
+    else out = (l.all ? rows : rows.slice(0, LIMIT)).map(l.rowFn);
+    ul.innerHTML = out.join('');
+    const p = document.getElementById(uid + '-more'); if (p) p.innerHTML = moreNote(uid, hit, out.length);
+    const h = document.getElementById(uid + '-hit'); if (h) h.innerHTML = hitNote(uid, hit);
+  }
+  function listInput(ev) {
+    const t = ev.target.closest('[data-filter]'), s = ev.target.closest('[data-lstate]'), l = lists.get(t ? t.dataset.filter : s ? s.dataset.lstate : ''); if (!l) return;
+    if (t) l.q = t.value.toLowerCase().trim(); else l.st = s.value;
+    l.all = false; drawList(t ? t.dataset.filter : s.dataset.lstate);
+  }
+  function listClick(ev) {                                 // true when the click was on a list's own buttons
+    const c = ev.target.closest('[data-lchip]'), m = ev.target.closest('[data-lmore]'), x = ev.target.closest('[data-lclear]');
+    const uid = c ? c.dataset.lchip : m ? m.dataset.lmore : x ? x.dataset.lclear : '', l = lists.get(uid); if (!l) return false;
+    if (m) l.all = true;
+    else if (c) { const i = +c.dataset.i, on = !l.on.has(i); if (on) l.on.add(i); else l.on.delete(i); c.setAttribute('aria-pressed', String(on)); l.all = false; }
+    else { l.on.clear(); l.st = l.q = ''; l.all = false; const box = document.getElementById(uid).previousElementSibling;
+      box.querySelectorAll('[data-lchip]').forEach((b) => b.setAttribute('aria-pressed', 'false')); box.querySelectorAll('input,select').forEach((v) => { v.value = ''; }); const f = box.querySelector('input'); if (f) f.focus(); }
+    drawList(uid); return true;
   }
   NAT.renderCounty = async (f, el) => {
-    await initReady;
+    await initReady; lists.clear();
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading county…</p></div>';
     if (!(await NAT.load()) || !byFips[f]) { el.innerHTML = '<div class="fp-wrap prose"><h1 class="serif">County not found</h1><p>No national data for that county yet.</p><p><a href="#">Home</a></p></div>'; return; }
     const c = byFips[f]; let d;
@@ -716,19 +778,12 @@
       <p class="note">Not legal advice. For help with a specific problem, contact a legal aid office or a lawyer.</p>
       ${srcLine(['echo', 'frs_org', 'epa_cases', 'npdes', 'npdes_eff', 'msha_mines', 'msha_history', 'msha_viol', ...((d.coal || []).length ? ['osmre'] : []), ...((d.land || []).length ? ['blm_plans', 'blm_notices', 'blm_coal'] : []), ...(k.osha_inspections ? ['osha_insp', 'osha_viol', 'osha_inj'] : []), ...(k.wage_cases ? ['whd'] : []), ...(k.care_homes ? ['nh_info', 'nh_own', 'nh_fine', 'nh_cite'] : []), ...(k.nuke_sites ? ['nrc_list', 'nrc_matrix', 'nrc_actions', 'eia860'] : []), ...(k.plant_sites || k.plant_planned ? [...(k.nuke_sites ? [] : ['eia860']), 'egrid'] : []), ...(k.pipe_total ? ['phmsa_inc'] : []), ...(k.well_total ? ['wells_' + c.state.toLowerCase()] : []), 'tri', 'sdwa', 'cws_areas', 'gaz', 'cenpop', 'acs_c17002', 'acs_b01001'])}
     </div>`;
-    const lists = { osha: [], wage: [], care: [], nuke: [], well: [], plant: [], pipe: [] };                // files of their own: some counties have thousands
     for (const [sect, sub, row, any] of [['osha', 'os', oshaRow, k.osha_cited || k.osha_fatal], ['wage', 'wh', wageRow, k.wage_found], ['care', 'nh', homeRow, k.care_homes], ['nuke', 'nu', nukeSite, k.nuke_sites], ['well', 'we', wellCo, k.well_total > (k.well_none || 0) + (k.well_private || 0)], ['plant', 'pp', plantLi, k.plant_sites || k.plant_planned], ['pipe', 'pi', pipeLi, k.pipe_total]]) if (any) natJSON(`nat/${sub}/${f}.json`)
-      .then((o) => { lists[sect] = o[sect].map((r) => { const x = obj(meta.cols[sect], r); x.page = x.name && (o.pages || {})[x.name]; if (sect === 'care' || sect === 'nuke' || sect === 'plant') x.pages = o.pages; return x; }); return table(lists[sect], '', row, 'nl-' + sect); })
+      .then((o) => { const got = o[sect].map((r) => { const x = obj(meta.cols[sect], r); x.page = x.name && (o.pages || {})[x.name]; if (sect === 'care' || sect === 'nuke' || sect === 'plant') x.pages = o.pages; return x; }); return table(got, '', row, 'nl-' + sect); })
       .catch(() => '<p class="flag">This list didn’t load. Reload the page to try again.</p>').then((h) => { const b = el.querySelector(`#nl-${sect}-box`); if (b && location.hash === '#county/' + f) b.innerHTML = h; });
-    el.oninput = (ev) => { const t = ev.target.closest('[data-filter]'); if (!t) return; const v = t.value.toLowerCase().trim(), ul = document.getElementById(t.dataset.filter);
-      const id = t.dataset.filter, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-case': [d.cases || [], caseRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-coal': [d.coal || [], cpRow], 'nl-land': [d.land || [], lcRow], 'nl-osha': [lists.osha, oshaRow], 'nl-wage': [lists.wage, wageRow], 'nl-care': [lists.care, homeRow], 'nl-nuke': [lists.nuke, nukeSite], 'nl-well': [lists.well, wellCo], 'nl-plant': [lists.plant, plantLi], 'nl-pipe': [lists.pipe, pipeLi], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
-      const tmp = document.createElement('ul'); tmp.innerHTML = rows[0].map(rows[1]).join('');
-      ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
-      const more = document.getElementById(id + '-more'); if (more) more.hidden = !!v; };
+    el.oninput = listInput;
     el.onclick = (ev) => {
-      const m = ev.target.closest('[data-more]');
-      if (m) { const id = m.dataset.more, rows = { 'nl-flag': [flagged, facRow], 'nl-fac': [d.fac, facRow], 'nl-case': [d.cases || [], caseRow], 'nl-permit': [pms, pmRow], 'nl-mine': [d.mines, mineRow], 'nl-coal': [d.coal || [], cpRow], 'nl-land': [d.land || [], lcRow], 'nl-osha': [lists.osha, oshaRow], 'nl-wage': [lists.wage, wageRow], 'nl-care': [lists.care, homeRow], 'nl-nuke': [lists.nuke, nukeSite], 'nl-well': [lists.well, wellCo], 'nl-plant': [lists.plant, plantLi], 'nl-pipe': [lists.pipe, pipeLi], 'nl-tri': [d.tri, triRow], 'nl-water': [d.water, waterRow], 'nl-ej': [d.ej, (x) => ejRow(x, c.state)] }[id];
-        document.getElementById(id).innerHTML = rows[0].map(rows[1]).join(''); m.parentElement.remove(); return; }
+      if (listClick(ev)) return;
       const go = (find, card) => { location.hash = '#map/c/' + f; setTimeout(() => card(find, c), 400); };
       const a = ev.target.closest('[data-nf]'); if (a) return go(d.fac.find((x) => x.frs === a.dataset.nf), facCard);
       const b = ev.target.closest('[data-nm]'); if (b) return go(d.mines.find((x) => x.id === b.dataset.nm), mineCard);
@@ -819,7 +874,7 @@
     if (pwRows.length) body += `<article><h2>Power plants (${n(pw.total)})</h2><p class="muted-s">Plants with an operator or owner ${NAMED}. ${pw.run ? `It runs ${n(pw.run)} that can make power, ${mw(pw.run_mw)} in all${pw.co2 ? `, which put out ${tons(pw.co2)} of carbon dioxide in a year` : ''}. ` : ''}${pw.own ? `It owns all or part of ${n(pw.own)}; its share comes to ${mw(pw.own_mw)}. ` : ''}Carbon dioxide is added up only for plants it runs. Big owners often hold each plant through a separate company with its own name, so this can be far from everything a parent company has. ${PLANT_NOTE()}${pw.total > pwRows.length ? ` The ${n(pwRows.length)} biggest are listed.` : ''}</p>${table(pwRows, '', plantRow, 'cf-plant-' + d.kind[0])}</article>`;
     const pi = d.pipe || {}, piRows = pi.cols ? pi.rows.map((r) => obj(pi.cols, r)) : [];
     if (piRows.length) body += `<article><h2>Pipelines (${n(pi.total)})</h2><p class="muted-s">Pipeline records with the operator ${NAMED}. ${pi.spills ? `Spills and accidents: ${n(pi.spills)}, ${n(pi.sig)} of them significant${pi.killed ? `, ${n(pi.killed)} killed` : ''}${pi.hurt ? `, ${n(pi.hurt)} hospitalized` : ''}${pi.bbl ? `, ${barrels(pi.bbl)} of oil, fuel or other liquids spilled` : ''}${pi.cost ? `, ${usd(pi.cost)} in reported costs` : ''}. ` : ''}${pi.cases ? `Federal enforcement cases since 2002: ${n(pi.cases)}${pi.fine ? `, with ${usd(pi.fine)} in federal penalties assessed` : ', no federal penalties assessed'}. State agencies’ own cases and fines aren’t in this file. A case can be a warning letter or an allegation; it isn’t always a finding. Cases don’t say where the pipeline is, so they are tied here by the states the operator reports from. ` : ''}${pi.miles ? `It runs ${milesN(pi.miles)} of gas mains to homes and businesses (${e(pipeSt().gas_year || '')}). ` : ''}${pi.spills ? PIPE_NOTE() : ''} Big owners often run each pipeline through a separate company with its own name.${pi.total > piRows.length ? ` ${n(piRows.length)} are listed, the more serious ones first.` : ''}</p>${table(piRows, '', pipeRow, 'cf-pipe-' + d.kind[0])}</article>`;
-    return { head, lede, strip, body, cover, rows: { ['cf-fac-' + d.kind[0]]: [facs, facLi], ['cf-mine-' + d.kind[0]]: [mines, mineLi], ['cf-past-' + d.kind[0]]: [past, pastLi], ['cf-coal-' + d.kind[0]]: [coal, coalLi], ['cf-land-' + d.kind[0]]: [land, landLi], ['cf-osha-' + d.kind[0]]: [osRows, osLi], ['cf-wage-' + d.kind[0]]: [wgRows, wageRow], ['cf-care-' + d.kind[0]]: [crRows, homeCoRow], ['cf-nuke-' + d.kind[0]]: [nkRows, nukeRow], ['cf-well-' + d.kind[0]]: [wlRows, wellRow], ['cf-plant-' + d.kind[0]]: [pwRows, plantRow], ['cf-pipe-' + d.kind[0]]: [piRows, pipeRow], ['cf-esite-' + d.kind[0]]: [esites, siteLi], ['cf-ecase-' + d.kind[0]]: [ecases, caseRow] } };
+    return { head, lede, strip, body, cover };
   }
   const lei = (x) => x && x.lei ? `<a href="https://search.gleif.org/#/record/${e(x.lei)}" target="_blank" rel="noopener">${e(x.name || x.lei)}</a> <span class="muted-s">LEI ${e(x.lei)}${x.country ? ' · ' + e(x.country) : ''}</span>` : '';
   const REASON = { 'non consolidating': 'no company consolidates it in its accounts (it reports itself as the top of its group)',
@@ -1003,7 +1058,7 @@
   const famGet = async (k) => { if (k.startsWith('w-')) { try { return await wpGet(k); } catch (err) { return null; } } if (k.startsWith('e-')) { try { return await ecoGet(k); } catch (err) { return null; } } try { return await natJSON('nat/fam/' + k + '.json'); } catch (err) { return null; } };
   const maybeHtml = (d) => d.maybe && d.maybe.length ? `<article><h2>Possibly the same company, not joined (${n(d.maybe.length)})</h2><p class="muted-s">Same or nearly the same name, but nothing in the records confirms it, so these stay separate until checked. Never treat these as the same company.</p><ul class="mines-list">${d.maybe.map((m) => `<li><span>${famLink(m.key, m.name)} <span class="muted-s">${e(m.kind)}</span><br><span class="muted-s">${m.why.map(e).join(' · ')}</span></span></li>`).join('')}</ul></article>` : '';
   NAT.renderCompany = async (key, el) => {
-    await initReady;
+    await initReady; lists.clear();
     el.innerHTML = '<div class="fp-wrap prose wide"><p class="muted-s">Loading company…</p></div>';
     let d = /^[copfew]-[a-z0-9-]+$/i.test(key) && (await NAT.load()) ? await famGet(key) : null;
     if (!d) { el.innerHTML = tooOld ? OLD : '<div class="fp-wrap prose"><h1 class="serif">Company not found</h1><p>No company page under that name. Try the search box.</p><p><a href="#">Home</a></p></div>'; return; }
@@ -1032,7 +1087,7 @@
       parts[parts.indexOf(pj[0])] = { ...pj[0], sources: Object.assign({}, ...pj.map((x) => x.sources)), pipe: { ...w, rows: all.sort((p, q) => first(p) - first(q) || (p[at('date')] < q[at('date')] ? 1 : -1)), total: all.length, ...Object.fromEntries(['spills', 'sig', 'killed', 'hurt', 'bbl', 'cost', 'cases', 'fine', 'miles', 'services'].map((k) => [k, sum(k)])) } };
       for (const x of pj.slice(1)) parts[parts.indexOf(x)] = { ...x, pipe: null };
     }
-    const ps = parts.map(companyPart), rows = Object.assign({}, ...ps.map((p) => p.rows));
+    const ps = parts.map(companyPart);
     const one = parts.length === 1, P = ps[0], bare = d.kind === 'epa' || d.kind === 'employer', checked = !bare || !!(meta.families || {}).name_pages;   // older data hadn't matched these names
     const nm = (k) => (d.company.members.find((x) => x.key === k) || {}).name || '';
     const joined = one ? '' : `<article><h2>One company, ${n(parts.length)} federal records</h2><p>These records are joined as one company under our open matching rule: the same legal name (legal form kept, so “LLC” and “Inc” stay apart) plus a fact that ties them. Each record keeps its own official ID, and its own section below.</p><ul class="mines-list">${d.company.members.map((m) => `<li><span><b>${e(m.name)}</b> <span class="muted-s">${e(m.kind)}</span></span></li>`).join('')}</ul>
@@ -1055,11 +1110,7 @@
       <p class="note">Not legal advice. Named here? <a href="#corrections">Request a correction or publish a reply</a>.</p>
       ${srcLine([...new Set(parts.flatMap((x) => Object.keys(x.sources || {}).filter((k) => !k.startsWith('wells_') || x.well && (x.well.total > x.well.rows.length || x.well.rows.some((w) => 'wells_' + String(w[x.well.cols.indexOf('state')]).toLowerCase() === k)))))])}
     </div>`;
-    el.oninput = (ev) => { const tg = ev.target.closest('[data-filter]'); if (!tg) return; const v = tg.value.toLowerCase().trim(), ul = document.getElementById(tg.dataset.filter);
-      const r = rows[tg.dataset.filter]; if (!r) return;
-      const tmp = document.createElement('ul'); tmp.innerHTML = r[0].map(r[1]).join('');
-      ul.innerHTML = [...tmp.children].filter((li) => !v || li.dataset.t.includes(v)).slice(0, v ? 500 : LIMIT).map((li) => li.outerHTML).join('');
-      const more = document.getElementById(tg.dataset.filter + '-more'); if (more) more.hidden = !!v; };
+    el.oninput = listInput; el.onclick = listClick;
     drawGraph(el, parts);
   };
 
@@ -1106,7 +1157,16 @@
     const key = ws.join(' '), hit = (await natJSON('nat/ws/' + bundleOf(at) + '.json'))[at].map((r) => [wsWords(r[1]), r]).filter(([v]) => ws.every((w) => v.some((x) => x.startsWith(w)))).map(([v, r]) => [v.join(' ').startsWith(key), r]);
     return { rows: hit.sort((a, b) => (b[0] - a[0]) || weight(b[1]) - weight(a[1])).slice(0, k).map(([, r]) => r), total: hit.length }; };
   const weight = (r) => r[2] + (r[5] || 0) + (r[7] || 0) + (r[8] || 0) + Math.min(r[9] || 0, 100) + (r[10] || 0);      // a company can have thousands of wells
-  NAT.search = async (q) => {
+  // The kinds of record a company page has, one letter each (collector/osha_companies.py: HAS). Data made before the letters has none: no buttons then.
+  const HAS = { M: 'Mines', E: 'EPA sites', C: 'EPA cases', T: 'Toxic releases', K: 'Coal permits and federal land', O: 'Workplace inspections', W: 'Wage cases', H: 'Nursing homes', N: 'Nuclear', G: 'Oil and gas wells', P: 'Power plants', L: 'Pipelines', A: 'Federal contracts and grants', B: 'PAC or lobbying' };
+  document.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-stype]'), box = b && b.closest('#natRes'); if (!box) return;
+    const k = b.dataset.stype, html = await searchBody(box.dataset.q, k); if (!document.contains(box)) return;
+    box.innerHTML = html; const p = document.getElementById('pilotRes'); if (p) p.hidden = !!k && k !== 'M';
+    const f = box.querySelector(`[data-stype="${k}"]`); if (f) f.focus();
+  });
+  NAT.search = async (q) => { const h = await searchBody(q, ''); return h.trim() ? `<div id="natRes" data-q="${e(q)}">${h}</div>` : ''; };
+  const searchBody = async (q, type) => {
     if (!(await NAT.load())) return '';
     const v = q.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
     const words = v.replace(/\b(county|parish|borough)\b/g, '').trim();
@@ -1114,18 +1174,23 @@
     const cties = idx.filter((c) => { const nm = c.name.toLowerCase().replace(/\b(county|parish|borough|census area|municipality)\b/g, '').trim();
       const w = st ? words.replace(/\s[a-z]{2}$/, '').trim() : words; return w && nm.startsWith(w) && (!st || c.state.toLowerCase() === st); }).slice(0, 12);
     if (!searchRows) { try { const s = await natJSON('nat/search.json'); searchRows = s.rows; } catch (err) { searchRows = []; } }
-    const eco = v.length < 3 ? [] : nameHits(await names(), v, 25);
+    const ecoAll = v.length < 3 ? [] : nameHits(await names(), v, Infinity);
     const seen = new Set();
-    const cos = v.length < 3 ? [] : searchRows.filter((r) => (r[2] || '').toLowerCase().includes(v)).sort((a, b) => b[3].length - a[3].length)
-      .filter((r) => !r[4] || !r[5] || (seen.has(r[5]) ? false : seen.add(r[5]))).slice(0, 15);
-    const emp = v.length < 3 ? { rows: [], total: 0 } : await wsFind(q, 25).catch(() => ({ rows: [], total: 0, failed: true }));
+    const cosAll = v.length < 3 ? [] : searchRows.filter((r) => (r[2] || '').toLowerCase().includes(v)).sort((a, b) => b[3].length - a[3].length)
+      .filter((r) => !r[4] || !r[5] || (seen.has(r[5]) ? false : seen.add(r[5])));
+    const empAll = v.length < 3 ? { rows: [], total: 0 } : await wsFind(q, Infinity).catch(() => ({ rows: [], total: 0, failed: true }));
+    const kinds = {}; for (const h of [...cosAll.map((r) => r[7]), ...ecoAll.map((r) => r[5]), ...empAll.rows.map((r) => r[12])]) for (const k of h || '') kinds[k] = (kinds[k] || 0) + 1;
+    const ok = (h) => !type || (h || '').includes(type), most = type ? 50 : 25;
+    const cos = cosAll.filter((r) => ok(r[7])).slice(0, type ? 50 : 15), eco0 = ecoAll.filter((r) => ok(r[5])), eco = eco0.slice(0, most), emp0 = empAll.rows.filter((r) => ok(r[12])), emp = { rows: emp0.slice(0, most), total: emp0.length, failed: empAll.failed };
+    const pick = Object.keys(HAS).filter((k) => kinds[k]), total = cosAll.length + ecoAll.length + empAll.rows.length;
+    const chips = pick.length > 1 ? `<div class="mfchips sfchips" role="group" aria-label="Show companies with">${[['', 'All', total], ...pick.map((k) => [k, HAS[k], kinds[k]])].map(([k, t, c]) => `<button type="button" data-stype="${k}" aria-pressed="${k === type}">${e(t)} <span>${n(c)}</span></button>`).join('')}</div>` : '';
     if (!cties.length && !cos.length && !eco.length && !emp.total && !emp.failed) return '';
     const label = { controller: 'MSHA controller', operator: 'Mine operator', parent: 'Parent company (TRI)', family: 'Corporate family (GLEIF / SEC)' };
-    return `${cties.length ? `<details open><summary>Counties (${cties.length})</summary><ul class="mines-list">${cties.map((c) =>
+    return `${chips}${cties.length && !type ? `<details open><summary>Counties (${cties.length})</summary><ul class="mines-list">${cties.map((c) =>
       `<li><a class="rowlink" href="#county/${e(c.fips)}"><span>${e(place(c))}</span><span class="count">${n(c.epa)} EPA sites</span></a></li>`).join('')}</ul></details>` : ''}
       ${cos.length ? `<details open><summary>Companies, every county (${cos.length})</summary><ul class="mines-list">${cos.map((r) =>
         `<li><span><b>${r[4] ? `<a href="#company/${e(r[5] || r[4])}">${e(r[2])}</a>` : e(r[2])}</b> <span class="muted-s">${e(r[5] ? 'Company in ' + (r[6] || 2) + ' federal records' : label[r[0]])} · ${n(r[3].length)} ${r[3].length === 1 ? 'county' : 'counties'}</span><br>${r[3].slice(0, 8).map((f) => byFips[f] ? `<a href="#county/${e(f)}">${e(place(byFips[f]))}</a>` : '').join(' · ')}${r[3].length > 8 ? ' …' : ''}</span></li>`).join('')}</ul></details>` : ''}
-      ${eco.length ? `<details open><summary>Company names in EPA’s records (${n(eco.length)}${eco.length === 25 ? '+' : ''})</summary><ul class="mines-list">${eco.map((r) => `<li><span><b><a href="#company/e-${e(r[0])}">${e(r[1])}</a></b></span><span class="count">${nameWhat(r)}</span></li>`).join('')}</ul></details>` : ''}
+      ${eco.length ? `<details open><summary>Company names in EPA’s records (${n(eco0.length)})</summary><ul class="mines-list">${eco.map((r) => `<li><span><b><a href="#company/e-${e(r[0])}">${e(r[1])}</a></b></span><span class="count">${nameWhat(r)}</span></li>`).join('')}</ul>${eco0.length > eco.length ? `<p class="muted-s">The first ${n(eco.length)} are listed. Add another word of the name to narrow it down.</p>` : ''}</details>` : ''}
       ${emp.total ? `<details open><summary>More companies in Labor Department, Medicare, nuclear, well, power plant and pipeline records (${n(emp.total)})</summary><ul class="mines-list">${emp.rows.map((r) => { const st = r[4].split(' '); return `<li><span><b><a href="#company/w-${e(r[0])}">${e(r[1])}</a></b></span><span class="count">${[r[2] ? `${n(r[2])} inspection${r[2] === 1 ? '' : 's'}${r[3] ? `, ${n(r[3])} with violations` : ''}` : '', r[5] ? `${n(r[5])} wage case${r[5] === 1 ? '' : 's'}${r[6] ? `, ${usd(r[6])} back wages` : ''}` : '', r[7] ? `named by ${n(r[7])} nursing home${r[7] === 1 ? '' : 's'}` : '', r[8] ? `${n(r[8])} nuclear record${r[8] === 1 ? '' : 's'}` : '', r[9] ? wellsN(r[9]) : '', r[10] ? plantsN(r[10]) : '', r[11] ? pipesN(r[11]) : ''].filter(Boolean).join(' · ')} · ${st.length === 1 ? e(STATES[st[0]] || st[0]) : n(st.length) + ' states'}</span></li>`; }).join('')}</ul>${emp.total > emp.rows.length ? `<p class="muted-s">The first ${n(emp.rows.length)} are listed. Add another word of the name to narrow it down.</p>` : ''}</details>` : ''}
       ${emp.failed ? '<p class="muted-s">The list of companies in Labor Department, Medicare, nuclear, well, power plant and pipeline records didn’t load. Try again in a moment.</p>' : ''}`;
   };

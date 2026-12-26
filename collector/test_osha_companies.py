@@ -35,15 +35,19 @@ class OshaCompanies(unittest.TestCase):
         self.assertEqual(OC.starts('Dollar General LLC'), {'dol', 'gen'})
         self.assertEqual(OC.starts('Co Inc'), {'co', 'inc'})
 
+    def test_has(self):
+        self.assertEqual(OC.has({'kind': 'controller', 'coal': {'rows': []}, 'land': {'rows': []}, 'osha': {}, 'money': {'lda': {'x': 1}}}), 'BKM')
+        self.assertEqual(OC.has({'kind': 'parent', 'facilities': [1], 'epa_sites': {'total': 1}, 'pipe': {'total': 2}}), 'ELT')
+
     def test_files(self):
         page = lambda nm, st: {'name': nm, 'osha': {'total': 3, 'cited': 1}, 'totals': {'states': st}}
         rd = lambda *p: json.load(open(os.path.join(*p), encoding='utf-8'))
         with tempfile.TemporaryDirectory() as t:
             OC.save(t, {'w-dollar-barn-llc': page('Dollar Barn LLC', ['KY', 'OH']), 'w-red-barn-inc': page('Red Barn Inc', ['KY']),
                         'w-general-window-inc': {'name': 'General Window Inc', 'wage': {'total': 2, 'back': 900}, 'totals': {'states': ['TN']}}}, {'osha': ['insp']})
-            self.assertEqual(rd(t, 'ws', f"{EC.bundle('win')}.json")['win'], [['general-window-inc', 'General Window Inc', 0, 0, 'TN', 2, 900, 0, 0, 0, 0, 0]])
+            self.assertEqual(rd(t, 'ws', f"{EC.bundle('win')}.json")['win'], [['general-window-inc', 'General Window Inc', 0, 0, 'TN', 2, 900, 0, 0, 0, 0, 0, 'W']])
             self.assertEqual(rd(t, 'ws', 'index.json'), {'bar': 2, 'dol': 1, 'red': 1, 'gen': 1, 'win': 1})
-            self.assertEqual(rd(t, 'ws', f"{EC.bundle('dol')}.json")['dol'], [['dollar-barn-llc', 'Dollar Barn LLC', 3, 1, 'KY OH', 0, 0, 0, 0, 0, 0, 0]])
+            self.assertEqual(rd(t, 'ws', f"{EC.bundle('dol')}.json")['dol'], [['dollar-barn-llc', 'Dollar Barn LLC', 3, 1, 'KY OH', 0, 0, 0, 0, 0, 0, 0, 'O']])
             self.assertEqual(rd(t, 'wp', f"{EC.bundle('w-red-barn-inc')}.json")['pages']['w-red-barn-inc']['name'], 'Red Barn Inc')
             os.makedirs(os.path.join(t, 'os'))
             json.dump({'rows': [['21095', 'Harlan County', 'KY']]}, open(os.path.join(t, 'counties.json'), 'w'))

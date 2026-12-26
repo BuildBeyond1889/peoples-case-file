@@ -1368,11 +1368,11 @@ Everything below is what the site showed, built only from public records. “Lin
       .sort((a, b) => (b.mines || []).length - (a.mines || []).length).slice(0, 8);
     const natHtml = window.NAT ? await window.NAT.search($('q').value.trim()).catch(() => '') : '';
     if (mines.length || fams.length || natHtml) {
-      show(`<p class="eyebrow">RESULTS FOR “${esc($('q').value.trim())}”</p>${natHtml}
+      show(`<p class="eyebrow">RESULTS FOR “${esc($('q').value.trim())}”</p>${natHtml}<div id="pilotRes">
         ${fams.length ? `<details open><summary>Controllers (${fams.length})</summary><ul class="mines-list">${fams.map((f) =>
           `<li><button type="button" data-fam="${esc(f.controller_id)}"><span>${isPersonCtl(f.controller, f.controller_type) ? esc(leadCompany((f.operators || []).map((o) => o.name))) + ' <span class="muted-s">· listed controller: ' + esc(f.controller) + ' (individual)</span>' : esc(f.controller)}</span><span class="count">${num((f.mines || []).length)} mines</span></button></li>`).join('')}</ul></details>` : ''}
         ${mines.length ? `<details open><summary>Mines (${mines.length})</summary><ul class="mines-list">${mines.map((f) =>
-          `<li><button type="button" data-mine="${esc(f.properties.ids.msha_mine)}"><span>${esc(f.properties.name)}</span><span class="count">${esc(mineStatus(f.properties.status))}</span></button></li>`).join('')}</ul></details>` : ''}`);
+          `<li><button type="button" data-mine="${esc(f.properties.ids.msha_mine)}"><span>${esc(f.properties.name)}</span><span class="count">${esc(mineStatus(f.properties.status))}</span></button></li>`).join('')}</ul></details>` : ''}</div>`);
       return;
     }
     try {

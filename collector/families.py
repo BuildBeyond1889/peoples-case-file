@@ -211,7 +211,7 @@ def epa_link(nodes, sites, cases, groups, rest=None):
     return dict(out)
 
 
-OSHA_MAX, OSHA_MAX_E = 200, 40
+OSHA_MAX = 500
 # the Labor Department's two files and Medicare's nursing homes: each row's number and date, and what is added up on a page
 LABOR = {'osha': ('insp', 'date', ('viol', 'serious', 'willful', 'repeat', 'open', 'penalty', 'deaths')),
          'wage': ('case', 'end', ('viol', 'workers', 'back', 'penalty', 'minors')),
@@ -362,6 +362,8 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         c = list(rows[0])
         return {'cols': c, 'rows': [[r.get(k) for k in c] for r in rows]}
 
+    has = {}                                          # {page: the kinds of record it has}, for the search filter
+    any_of = lambda ks: ''.join(sorted(set().union(*(has.get(k, '') for k in ks))))  # noqa: E731
     sup, keys, pages = privacy.load_suppressions(), set(), {}
     # Phase C step 2: which pages are one company (companies.py, the engine's legal-name rules)
     nodes = {}
@@ -571,6 +573,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             v = obj['epa_cases']
             obj['epa_cases'] = dict(table(v[:COAL_MAX]), total=len(v), alone=sum(1 for c in v if len(c['parties']) == 1 and not c['others']),
                                     federal_alone=sum(c['federal'] or 0 for c in v if len(c['parties']) == 1 and not c['others']))
+        has[key] = OC.has(obj)
         with open(os.path.join(out_dir, key + '.json'), 'w', encoding='utf-8') as fh:
             json.dump(obj, fh, separators=(',', ':'), ensure_ascii=False)
         stats[key[0]] += 1
@@ -658,7 +661,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         obj['totals'] = EC.totals({'sites': v, 'cases': cs})
         for sect in LABOR:
             if obj.get(sect):
-                obj[sect] = osha_block(obj[sect], OSHA_MAX_E, sect)
+                obj[sect] = osha_block(obj[sect], OSHA_MAX, sect)
         one = [c for c in cs if len(c['parties']) == 1 and not c['others']]
         obj['epa_sites'] = dict(table(v[:EC.SITE_MAX]), total=len(v), rows_total=len(v), flagged=obj['totals']['flagged'])
         obj['epa_cases'] = dict(table(cs[:COAL_MAX]), total=len(cs), alone=len(one), federal_alone=sum(c['federal'] or 0 for c in one))
@@ -667,9 +670,10 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         keys.add(k)
     shutil.rmtree(os.path.join(nat, 'eco'), ignore_errors=True)
     EC.save(nat, done)
+    has.update((k, OC.has(d)) for k, d in done.items())
     stats['e'] = len(done)
     with open(os.path.join(nat, 'names.json'), 'w', encoding='utf-8') as fh:      # the search list for these pages
-        json.dump({'cols': ['id', 'name', 'sites', 'cases', 'states'], 'rows': [[k[2:], d['name'], d['totals']['sites'], d['totals']['cases'], ' '.join(d['totals']['states'])]
+        json.dump({'cols': ['id', 'name', 'sites', 'cases', 'states', 'has'], 'rows': [[k[2:], d['name'], d['totals']['sites'], d['totals']['cases'], ' '.join(d['totals']['states']), OC.has(d)]
                                                                              for k, d in sorted(done.items())]}, fh, separators=(',', ':'), ensure_ascii=False)
     wdone = {}
     for k, p in only.items():
@@ -699,6 +703,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             pages[k] = links.light(obj)
             keys.add(k)
     OC.save(nat, wdone, lcols)
+    has.update((k, OC.has(d)) for k, d in wdone.items())
     w_of = {p['legal']: k for k, p in only.items()}
     for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we'), ('plant', 'pp'), ('pipe', 'pi')):
         if sect in lcols:
@@ -736,11 +741,12 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         with open(os.path.join(out_dir, 'f-' + fid + '.json'), 'w', encoding='utf-8') as fh:
             json.dump(fobj, fh, separators=(',', ':'), ensure_ascii=False)
         stats['f'] += 1
-        fam_rows.append(['family', fid, f['name'], sorted(set().union(*(kfips.get(m['key'], set()) for m in mem))), 'f-' + fid, None, None])
+        has['f-' + fid] = any_of(m['key'] for m in mem)
+        fam_rows.append(['family', fid, f['name'], sorted(set().union(*(kfips.get(m['key'], set()) for m in mem))), 'f-' + fid, None, None, has['f-' + fid]])
     # search.json: point each company row at its page
     sp = os.path.join(nat, 'search.json')
     s = json.load(open(sp, encoding='utf-8'))
-    for c in ('page', 'company', 'records'):
+    for c in ('page', 'company', 'records', 'has'):
         if c not in s['cols']:
             s['cols'].append(c)
     pi = s['cols'].index('page')
@@ -748,7 +754,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
         key = {'controller': 'c-' + str(r[1]), 'operator': 'o-' + str(r[1]), 'parent': 'p-' + slug(r[2])}.get(r[0])
         key = key if key in keys else None
         g = groups.get(key) if key else None
-        r[pi:] = [key, g['lead'] if g else None, len(g['members']) if g else None]
+        r[pi:] = [key, g['lead'] if g else None, len(g['members']) if g else None, any_of(g['members']) if g else has.get(key, '')]
     s['rows'] = [r for r in s['rows'] if r[0] != 'family'] + fam_rows
     with open(sp, 'w', encoding='utf-8') as fh:
         json.dump(s, fh, separators=(',', ':'), ensure_ascii=False)
