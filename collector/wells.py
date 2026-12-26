@@ -32,19 +32,26 @@ ARC = '/query'
 HUB = 'https://hub.arcgis.com/api/download/v1/items/{}/csv?layers=0'
 SRC = {
     'CA': ('California (CalGEM): oil and gas wells', 'https://gis-cnra.hub.arcgis.com/datasets/ef53080fdf894761858dd1728610b9a0_0', HUB.format('ef53080fdf894761858dd1728610b9a0'), 200000),
+    'CO': ('Colorado Energy and Carbon Management Commission: wells', 'https://ecmc.state.co.us/data2.html', 'https://ecmc.state.co.us/documents/data/downloads/gis/WELLS_SHP.ZIP', 110000),
     'KS': ('Kansas Geological Survey: oil and gas wells', 'https://www.kgs.ku.edu/PRS/petroDB.html', HUB.format('514428df866b46c893b6834ff0bf303d'), 450000),
     'KY': ('Kentucky Geological Survey: oil and gas wells', 'https://kygs.uky.edu/data/oilgas', 'https://kgs.uky.edu/ogdata/kyog_dd.zip', 140000),
+    'MI': ('Michigan Department of Environment, Great Lakes, and Energy: oil and gas wells', 'https://gis-egle.hub.arcgis.com/search?q=oil%20gas%20mineral%20well%20surface%20locations',
+           'https://gisagoegle.state.mi.us/arcgis/rest/services/EGLE/GrmdOpenData/MapServer/10', 80000),
     'ND': ('North Dakota Oil and Gas Division: wells', 'https://gis.dmr.nd.gov/gisdownload.asp', 'https://gis.dmr.nd.gov/downloads/oilgas/shapefile/OGD_Wells.zip', 38000),
     'NM': ('New Mexico Oil Conservation Division: wells', 'https://ocd-hub-nm-emnrd.hub.arcgis.com/datasets/387f397ebf164c7aa6a752aac7d22b17_0',
            'https://gis.emnrd.nm.gov/arcgis/rest/services/OCDView/Wells_Public/FeatureServer/0', 125000),
+    'OH': ('Ohio Division of Oil and Gas Resources Management: wells', 'https://gis.ohiodnr.gov/arcgis/rest/services/DOG_Services/Oilgas_Wells_public/MapServer',
+           'https://gis.ohiodnr.gov/arcgis/rest/services/DOG_Services/Oilgas_Wells_public/MapServer/0', 220000),
     'OK': ('Oklahoma Corporation Commission: wells', 'https://oklahoma.gov/occ/divisions/oil-gas/oil-gas-data.html',
            'https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/rbdms-wells.csv', 400000),
     'UT': ('Utah Division of Oil, Gas and Mining: wells (through UGRC, CC BY 4.0)', 'https://gis.utah.gov/products/sgid/energy/oil-gas-wells/',
            'https://services.arcgis.com/ZzrwjTRez6FJiOq4/arcgis/rest/services/viewAGRC_WellData_Surf/FeatureServer/0', 36000),
+    'WV': ('West Virginia Department of Environmental Protection: oil and gas wells', 'https://dep.wv.gov/oil-and-gas/databaseinfo/Pages/default.aspx',
+           'https://tagis.dep.wv.gov/arcgis/rest/services/WVDEP_enterprise/oil_gas/MapServer/7', 105000),
     'WY': ('Wyoming State Geological Survey: Oil and Gas Conservation Commission wells', 'https://portal.wsgs.wyo.gov/ags/rest/services/OilGas/Data_layers/MapServer',
            'https://portal.wsgs.wyo.gov/ags/rest/services/OilGas/Data_layers/MapServer', 180000),
 }
-NAME = {'CA': 'California', 'KS': 'Kansas', 'KY': 'Kentucky', 'ND': 'North Dakota', 'NM': 'New Mexico', 'OK': 'Oklahoma', 'UT': 'Utah', 'WY': 'Wyoming'}
+NAME = {'CA': 'California', 'CO': 'Colorado', 'KS': 'Kansas', 'KY': 'Kentucky', 'MI': 'Michigan', 'OH': 'Ohio', 'WV': 'West Virginia', 'ND': 'North Dakota', 'NM': 'New Mexico', 'OK': 'Oklahoma', 'UT': 'Utah', 'WY': 'Wyoming'}
 
 
 def say(**kinds):
@@ -56,6 +63,15 @@ def say(**kinds):
 OK = say(active='AC ACRT', idle='TA SIFORDER', orphan='OR STFD SFAW SFFO', plugged='PA PAFF PASF PASUR PASURSF', new='DUC ND SP', X='EX NE')
 # North Dakota: Well Status Designations Guide. AB: a year without production, must be plugged or restarted. PNC, PNS, EXP: permit cancelled, suspended, expired.
 ND = say(active='A', idle='IA AB TA TAI TAO TASC TATD', plugged='PA DRY', new='LOC DRL NC NCW', X='PNC PNS EXP')
+# Colorado: the commission's facility status codes. AL: a location given up before drilling. DA: dry and abandoned.
+CO = say(active='AC IJ PR', idle='SI TA SO', plugged='PA DA AB', new='AP DG WO', X='AL EP XX')
+# Ohio: the groups in the legend of the state's own map. "Unknown status", "Well Drilled" and "Historical Production Well" stay 'other'.
+OH = say(active='Producing|Active Injection|Storage Well', idle='Shut in|Temporarily Abandoned|Drilled, Inactive|Temporary Inactive Well Status 1st Year|Temporary Inactive Well Status 2nd Year|Temporary Inactive Well Status 3rd Year',
+         orphan='Orphan Well - Ready|Orphan Well - Pending', plugged='Plugged and Abandoned|Final Restoration|Lost Hole|Replugged Well|Dry and Abandoned', new='Well Permitted|Drilling', X='Expired Permit|Permit Expired|Field Inspected, Well Not Found')
+MI = say(active='Producing|Active', idle='Shut_In|Temporarily Abandoned|Injection Suspended|Suspended Operations', orphan='Orphan|', plugged='Plugging Approved|Plugging Completed', new='Well Completed|Drilling Completed|Permitted Well', X='Terminated Permit|')
+# West Virginia: "Abandoned Well" is one that has not produced for a year and is not plugged
+WV = say(active='Active Well|', idle='Shutin|Future Use|Abandoned Well', plugged='Plugged|', new='Permit Issued|Under Construction', X='Permit Application|Never Drilled|Never Issued|Unlocatable|Duplicate API|Reverted Mine Vent')
+RANK = {k: i for i, k in enumerate(('active', 'orphan', 'idle', 'new', 'plugged', 'other', 'X'))}
 # Wyoming: the legend of the state survey's map
 WY = say(active='AI FL PG PO PR PS PL GL GS', idle='SI TA DR SO NI DW', plugged='PA SR DH', new='AP WP SP DP', X='EP NO WD ND')
 WY_ORPHAN = re.compile(r'^(?:[A-Z]O|O[DGI])$')
@@ -84,7 +100,7 @@ def wy(cls, status):
 
 
 # what a state writes when no operator is on record, or when the "operator" is its own plugging programme
-NOBODY = re.compile(r'^\W*$|OTC/OCC|^STATE FUND|PRE-ONGARD|^UNKNOWN|^NONE\b|^N/?A$|^NOT (?:ASSIGNED|AVAILABLE|LISTED|KNOWN)|^NO (?:OPERATOR|COMPANY|NAME|RECORD)|^UNAVAILABLE|^OPERATOR (?:UNKNOWN|NOT)|^CONFIDENTIAL$|^ORPHAN|^COMPANY NOT LICENSED', re.I)
+NOBODY = re.compile(r'^\W*$|^HISTORIC OWNER|^UNREGISTERED OWNER|^OPERATOR UNKNOWN|OTC/OCC|^STATE FUND|PRE-ONGARD|^UNKNOWN|^NONE\b|^N/?A$|^NOT (?:ASSIGNED|AVAILABLE|LISTED|KNOWN)|^NO (?:OPERATOR|COMPANY|NAME|RECORD)|^UNAVAILABLE|^OPERATOR (?:UNKNOWN|NOT)|^CONFIDENTIAL$|^ORPHAN|^COMPANY NOT LICENSED', re.I)
 
 
 WHERE = {'Dona Ana': 'Doña Ana'}
@@ -122,6 +138,16 @@ def pages(path):
             yield {k: '' if v is None else str(v).strip() for k, v in r.items()}
 
 
+def once(rows):
+    """(well, operator, county, kind): a well with several rows (one per permit, side hole or zone) counts once, as its most active one."""
+    best = {}
+    for i, (w, *r) in enumerate(rows):
+        w = w or i
+        if w not in best or RANK[r[2]] < RANK[best[w][2]]:
+            best[w] = r
+    return iter(best.values())
+
+
 def read(st, path):
     """(operator, county, kind) for every row of the state's file"""
     if st == 'OK':
@@ -138,11 +164,20 @@ def read(st, path):
         return ((r['ogrid_name'], r['county'], NM.get(r['status'], 'other')) for r in pages(path))
     if st == 'UT':
         return ((r['Operator'], r['County'], UT.get(r['WellStatus'], 'other')) for r in pages(path))
+    if st == 'CO':
+        return ((r['Operator'], '#' + r['API_County'].zfill(3), CO.get(r['Facil_Stat'], 'other')) for r in shape(path))
+    if st == 'OH':
+        return once((r['API_WELLNO'], r['CO_NAME'], r['WL_CNTY'], OH.get(r['WL_STATUS_DESC'], 'other')) for r in pages(path))
+    if st == 'WV':
+        return once((r['api'], r['respparty'], '#' + r['county'].zfill(3), WV.get(r['wellstatus'], 'other')) for r in pages(path))
+    if st == 'MI':                                             # Part 625: test holes and brine or mineral wells, not oil and gas
+        return once((r['PermitNumber'] or r['WellID'], r['CompanyName'], r['CountyName'], 'X' if r['WellType'].startswith('Part 625') else MI.get(r['TopWellStatus'].split(' - Part')[0].split('- Part')[0], 'other')) for r in pages(path))
     return ((r['COMPANY'], r['COUNTYTXT'], wy(r['WELL_CLASS'], r['STATUS'])) for r in pages(path))
 
 
-FIELDS = {'NM': 'OBJECTID,ogrid_name,county,status', 'UT': 'OBJECTID,Operator,County,WellStatus', 'WY': 'OBJECTID,COMPANY,COUNTYTXT,WELL_CLASS,STATUS'}
-STEP = {'NM': 6000, 'UT': 2000, 'WY': 30000}
+FIELDS = {'MI': 'OBJECTID,WellID,PermitNumber,CompanyName,CountyName,WellType,TopWellStatus', 'OH': 'OBJECTID,API_WELLNO,CO_NAME,WL_CNTY,WL_STATUS_DESC', 'WV': 'objectid,api,respparty,county,wellstatus',
+          'NM': 'OBJECTID,ogrid_name,county,status', 'UT': 'OBJECTID,Operator,County,WellStatus', 'WY': 'OBJECTID,COMPANY,COUNTYTXT,WELL_CLASS,STATUS'}
+STEP = {'MI': 2000, 'OH': 1000, 'WV': 3000, 'NM': 6000, 'UT': 2000, 'WY': 30000}
 
 
 def ask(url, **q):
@@ -166,13 +201,13 @@ def layer(st, url, path):
     if st == 'WY':                                             # the layer's name has the date of the copy
         x = next(x for x in ask(url)['layers'] if re.search(r'\d{4} well download', x['name']))
         url, note = f"{url}/{x['id']}", re.match(r'(.*\d{4}) well', x['name'])[1]
-    n = ask(url + ARC, where='1=1', returnCountOnly='true')['count']
+    n, oid = ask(url + ARC, where='1=1', returnCountOnly='true')['count'], FIELDS[st].split(',')[0]
 
     def part(o):
-        return [x['attributes'] for x in ask(url + ARC, where='1=1', outFields=FIELDS[st], returnGeometry='false', orderByFields='OBJECTID', resultOffset=o, resultRecordCount=STEP[st])['features']]
+        return [x['attributes'] for x in ask(url + ARC, where='1=1', outFields=FIELDS[st], returnGeometry='false', orderByFields=oid, resultOffset=o, resultRecordCount=STEP[st])['features']]
     with ThreadPoolExecutor(3) as p:
         rows = [r for v in p.map(part, range(0, n, STEP[st])) for r in v]
-    if len({r['OBJECTID'] for r in rows}) != n:
+    if len({r[oid] for r in rows}) != n:
         raise RuntimeError(f'{st}: {len(rows)} rows of {n}')
     with gzip.open(path + '.part', 'wt', encoding='utf-8') as f:
         json.dump(rows, f)
@@ -183,7 +218,7 @@ def layer(st, url, path):
 def fetch(st, d, age):
     """The state's file -> (path, note of the copy's date)"""
     url = SRC[st][2]
-    p = os.path.join(d, st + ('.json.gz' if st in FIELDS else '.zip' if url.endswith('.zip') else '.csv'))
+    p = os.path.join(d, st + ('.json.gz' if st in FIELDS else '.zip' if url.lower().endswith('.zip') else '.csv'))
     note = p + '.note'
     if not (os.path.exists(p) and time.time() - os.path.getmtime(p) < age * 86400):
         if st in FIELDS:
@@ -207,6 +242,9 @@ def fetch(st, d, age):
 
 
 # ------------------------------------------------------------------ building ----
+CODE = {'CO': '08', 'WV': '54'}                                 # these two files give a county's census code
+
+
 def add_up(st, rows, find):
     """rows: (operator, county, kind). -> {'rows': [[fips, name or None, {kind: n}]], 'private': {fips: n}, 'none': {fips: n}, ...}"""
     by, private, none, stats, names, places = defaultdict(Counter), Counter(), Counter(), Counter(), {}, {}
@@ -216,14 +254,14 @@ def add_up(st, rows, find):
             stats['never_wells'] += 1
             continue
         if county not in places:
-            places[county] = find(st, WHERE.get(county) or re.sub(' Offshore$', '', county), None, None)      # California: 'Los Angeles Offshore' is the sea off that county
+            places[county] = CODE[st] + county[1:] if county[:1] == '#' else find(st, WHERE.get(county) or re.sub(' Offshore$', '', county), None, None)      # California: 'Los Angeles Offshore' is the sea off that county
         f = places[county]
         if not f:
             stats['no_county'] += 1
             continue
         op = re.sub(r'\s+', ' ', op).strip()
         if op not in names:
-            names[op] = '' if NOBODY.search(op) else epa_owners.company_name(N.clean(op) or '') if '\ufffd' not in op else None
+            names[op] = '' if NOBODY.search(op) else epa_owners.company_name(N.clean(op) or '') if '\ufffd' not in op and not re.search(r'\b(trustees?|estate of|executor|et ?al)\b', op, re.I) else None
         nm = names[op]
         stats['wells'] += 1
         if not nm:

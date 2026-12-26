@@ -26,6 +26,21 @@ COLS = {
     'power_new': ('plant_sites', ['plant_new_mw']),
     'spills': ('pipe_total', ['pipe_total']),
     'spill_bbl': ('pipe_total', ['pipe_bbl']),
+    'recalls': ('recall_total', ['recall_total']),
+    'banned': ('ban_total', ['ban_total']),
+    'np_revenue': ('nonprofit_total', ['nonprofit_revenue']),
+    'np_revoked': ('nonprofit_total', ['nonprofit_revoked']),
+    'sued': ('court_total', ['court_total']),
+    'raised': ('raise_total', ['raise_sold']),
+    'bank_assets': ('bank_total', ['bank_assets']),
+    'bank_orders': ('bank_total', ['bank_orders']),
+    'hosp_cut': ('health_total', ['health_cut']),
+    'health_pe': ('health_total', ['health_pe']),
+    'labor_all': ('labor_total', ['labor_total']),
+    'truck_all': ('truck_total', ['truck_total']),
+    'truck_dead': ('truck_total', ['truck_dead']),
+    'rail_acc': ('rail_total', ['rail_total']),
+    'rail_dead': ('rail_total', ['rail_dead']),
     'osha_serious': ('osha_inspections', ['osha_serious']),
     'osha_deaths': ('osha_inspections', ['osha_deaths']),
     'wage_back': ('wage_cases', ['wage_back']),
@@ -33,6 +48,9 @@ COLS = {
     'care_serious': ('care_homes', ['care_harm', 'care_ij']),
     'care_fined': ('care_homes', ['care_fined']),
 }
+
+# Connecticut's railroad deaths and crossing collisions come by its old counties, which the map no longer has (collector/rail.py): no data, not 0
+NOT_IN = {'sued': {'CT'}, 'rail_acc': {'CT'}, 'rail_dead': {'CT'}}
 
 
 def states_with(meta):
@@ -42,7 +60,7 @@ def states_with(meta):
 
 
 def values(counts, state, only):
-    return {c: None if base not in counts or c in only and state not in only[c] else sum(counts.get(k) or 0 for k in parts)
+    return {c: None if base not in counts or c in only and state not in only[c] or state in NOT_IN.get(c, ()) else sum(counts.get(k) or 0 for k in parts)
             for c, (base, parts) in COLS.items()}
 
 

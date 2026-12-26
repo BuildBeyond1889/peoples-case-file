@@ -231,7 +231,7 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 
 ## Oil and gas wells (2026-12-24)
 
-- **No national file**, so `collector/wells.py` reads eight states' own well files, each on its own: one that can't be read keeps its last good count for 45 days (`wells/<ST>_sums.json.gz`), then drops out. A step after nuclear, before the company pages.
+- **No national file**, so `collector/wells.py` reads twelve states' own well files (Colorado, Michigan, Ohio and West Virginia added 2026-12-26), each on its own: one that can't be read keeps its last good count for 45 days (`wells/<ST>_sums.json.gz`), then drops out. A step after nuclear, before the company pages.
 - **Terms read 2026-12-24:** Oklahoma (terms of use: no warranty, user responsible), North Dakota (disclaimer), New Mexico (disclaimer, general reference), Kansas (no guarantee; "None" under constraints), Wyoming (through the state geological survey; asks for credit), California (disclaimer; the national catalog lists it as CC BY), Utah (UGRC, CC BY 4.0: credit, link and a note of changes are on the methods page), Kentucky ("the right to use these data to produce maps, charts, and reports"; the file itself may only be passed on unchanged, so we don't).
 - **Left out:** Texas (site policy: noncommercial use, content unaltered) and Pennsylvania (not for commercial use): left out by the owner's decision, 2026-12-24. Colorado (`robots.txt` closes `/documents/`, where the files are), Ohio and West Virginia (`robots.txt` closes the map servers), Louisiana (the open layer has operator numbers, no names, and no stated terms). Not looked at yet: Montana, Arkansas, Mississippi, Alabama, Illinois, Indiana, Michigan (hold), New York (hold), Nebraska, South Dakota, Alaska, Tennessee, Virginia.
 - **Kansas:** its zip folder is closed in `robots.txt` in lower case; we use the open data hub its page links to.
@@ -241,7 +241,7 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **Names:** an operator must pass `epa_owners.company_name`; others are counted per county (`well_private`), as are wells with no operator on record (`well_none`).
 - **Checks:** a state's file is refused if it has far fewer rows than in December 2026 (`SRC`), if most rows aren't wells, or if over 2% have no county.
 - **Not in the 10% drop check:** one state's file being down would otherwise block the whole weekly build. A lost state shows as a missing-source warning instead.
-- **Orphaned** is marked only by Oklahoma, New Mexico and Wyoming; the other pages say so.
+- **Orphaned** is marked only by Oklahoma, New Mexico, Wyoming, Michigan and Ohio; the other pages say so.
 - **Joined companies:** two records of one company can carry the same wells; the page shows them once (`renderCompany` in `site/nat.js`).
 - **Recounted 2026-12-24** from the original files with separate code: 1,602,148 wells, 483 counties, 28,363 company names, no differences by state or county (Kentucky, North Dakota and Wyoming by state only).
 
@@ -276,3 +276,65 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - `national.Shapes` judges every position by the county's real outline (the Census file coal permits already use): drawn within 10 km of it, or 30 km when the point is in no county at all (open water). Before, each county was a circle, which hid about 12,000 sites that were inside long or odd-shaped counties and drew about 3,000 that were not.
 - Records without a current county code go to the county that contains them, not the one with the nearest centre.
 - If the outline file can't be read, the old circle is used and the log says so.
+
+## Railroads (2026-12-26)
+
+- **`collector/rail.py`**, after pipelines and before the company pages. Writes `nat/rr/<FIPS>.json`, `rail_*` counts and `rail_rows.json.gz`. Three queries to data.transportation.gov (FRA forms 54, 57, 55a), last 10 years, only the columns it needs: never narratives, ages, or the road at a private crossing.
+- **Counting:** reports are joined by the FRA's `incidentkey` (gives the FRA's own unique count). Crossing accidents come from form 57 only. Casualties are form 55a, the official count, without suicides.
+- **Connecticut** is filed by its old counties: train accidents are placed by map point, crossings and casualties are not placed (`county_index.NOT_IN`).
+- **Names:** `company_name`, or a railroad word (`epa_owners.rail_name`; the 2026 list was read by hand). Amtrak is shown under its legal name. "CSX Transportation" has no legal form in the file, so no company page.
+
+## Trucks and buses (2026-12-26)
+
+- **`collector/truck.py`**. FMCSA files on data.transportation.gov (public domain): the crash file (5 years), orders to stop, safety ratings, and inspection totals added up by the site itself. Four big requests, one at a time: the site turns away many small ones (429, 503). Never touch www.fmcsa.dot.gov or osha.gov-style pages by script.
+- A carrier gets a row with 5 or more crashes, a deadly or spill crash, or a serious order. Matched by the state it is registered in, never the crash's state. A crash report doesn't say who was at fault, and the page says so.
+- Many carriers are one person: a name is shown only if it passes `company_name`.
+
+## Labor board charges (2026-12-26)
+
+- **`collector/labor_pull.py`** reads the NLRB's public case report month by month and keeps only charges against employers under section 8(a). People, addresses and phone numbers are dropped before anything is written. Finished months live in `data/labor/`; the weekly run reads only the newest months. `collector/labor.py` builds from both.
+- Town to county through the Census place and county-subdivision lists; `labor.BY_HAND` holds the towns they can't place.
+- A charge is a claim. `END` says how each ended.
+
+## Hospitals, home health and hospices (2026-12-26)
+
+- **`collector/health.py`**. Medicare's enrollment, owner, star-rating, infection-penalty and price-notice files (data.cms.gov). Same ownership words as nursing homes. Price notices give no ID; they are matched by name, town and state only.
+
+## FDA recalls and warning letters (2026-12-26)
+
+- **`collector/recalls.py`**. openFDA's enforcement reports: products of one event count once, the most serious stands for it. County from the firm's ZIP code. The warning letters export holds 1,000 letters, not all, with no address: those rows have no state, so they join nothing.
+
+## Banks and lenders (2026-12-26)
+
+- **`collector/banks.py`**. FDIC (active banks), OCC and Federal Reserve orders against institutions, CFPB actions and complaint totals (never a single complaint). The FDIC's own orders have no file a script may read.
+- The CFPB gives no place. Its rows have no state and only go on pages that are a name alone. Joining them to other pages would loosen tpc-match-1.0 and needs an OK.
+- Bank names without a legal form ("FirstBank") are allowed by `banks.may_show`; family trusts never.
+
+## Barred companies (2026-12-26)
+
+- **`collector/banned.py`**. The HHS inspector general's list is fetched each run. SAM.gov's terms don't allow automated downloads: a person downloads the public exclusions file, then `python collector/banned.py --pack <zip> data/sam/exclusions.json.gz`. Without it, only health program bans show, and the page says so.
+- People are skipped unread. The name rule is stricter than elsewhere (`banned.shown`): anything that reads like a person's name or a doctor's own practice is withheld.
+
+## Nonprofits (2026-12-26)
+
+- **`collector/nonprofits.py`**. IRS list of exempt organizations, the yearly Form 990 extract and the auto-revocation list. Listed from $1 million in yearly revenue, on company pages from $5 million. Private foundations are counted, never listed. Leaders' pay is the return's own total; nobody's own pay is read.
+
+## Private fundraising (2026-12-26)
+
+- **`home/form_d.py`** runs on Lu's PC after `sec_national.py` (the SEC refuses GitHub's servers) and publishes `formd.json.gz` on the sec-data branch. It never opens the tables that name officers, signers or salespeople. **`collector/raises.py`** builds from it. Pooled funds under $25 million are left out; 500 offerings listed per county at most.
+
+## Federal lawsuits (2026-12-26)
+
+- **`collector/courts.py`**. The Federal Judicial Center's civil case file. Its robots.txt keeps scripts out of `/research/idb/`, so a person downloads "Civil Cases 10 Year File" once a year and packs it (command in the file's header). The pack in `data/courts/` holds totals only: never who sued, no docket numbers.
+- Codes come from CourtListener's open-source copy of the code book. `test_codes` covers the court list; the state of each court was checked against the home counties in the file.
+- A county names a company only with 3 or more suits from there. Company pages need 10.
+- The file doesn't say where a company is based. Using the court's state as the shared fact would loosen tpc-match-1.0 and needs an OK, so suits join only pages that are a name alone.
+
+## Adding a kind of record
+
+One line in `collector/sections.py`, a collector like `rail.py`, its line in `families.LABOR` (id, date, sums) and `labor_sort`, map columns in `county_index.py`, name rules in `check_national.py`, a step in `national.yml`, and one block in `site/sect.js`. Search tags, page sections, filters and coverage lines follow from those.
+
+## Filters (2026-12-26)
+
+- **Lists:** `QF` in `site/nat.js` and `filters` in `site/sect.js`: `[group, label, test]`. Same group is "or", different groups are "and". Company lists hold up to 500 rows (`OSHA_MAX`, `ROWS_MAX`).
+- **Search:** each page's record kinds are letters (`osha_companies.HAS`) in `search.json`, `names.json` and `ws/`.

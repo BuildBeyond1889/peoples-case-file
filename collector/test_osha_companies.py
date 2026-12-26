@@ -1,6 +1,7 @@
 import json, os, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import epa_companies as EC, families, osha as O, osha_companies as OC
+from sections import LATER
 
 
 def row(nr, name, st='KY', **k):
@@ -45,9 +46,9 @@ class OshaCompanies(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             OC.save(t, {'w-dollar-barn-llc': page('Dollar Barn LLC', ['KY', 'OH']), 'w-red-barn-inc': page('Red Barn Inc', ['KY']),
                         'w-general-window-inc': {'name': 'General Window Inc', 'wage': {'total': 2, 'back': 900}, 'totals': {'states': ['TN']}}}, {'osha': ['insp']})
-            self.assertEqual(rd(t, 'ws', f"{EC.bundle('win')}.json")['win'], [['general-window-inc', 'General Window Inc', 0, 0, 'TN', 2, 900, 0, 0, 0, 0, 0, 'W']])
+            self.assertEqual(rd(t, 'ws', f"{EC.bundle('win')}.json")['win'], [['general-window-inc', 'General Window Inc', 0, 0, 'TN', 2, 900, 0, 0, 0, 0, 0, 'W', *[0] * len(LATER)]])
             self.assertEqual(rd(t, 'ws', 'index.json'), {'bar': 2, 'dol': 1, 'red': 1, 'gen': 1, 'win': 1})
-            self.assertEqual(rd(t, 'ws', f"{EC.bundle('dol')}.json")['dol'], [['dollar-barn-llc', 'Dollar Barn LLC', 3, 1, 'KY OH', 0, 0, 0, 0, 0, 0, 0, 'O']])
+            self.assertEqual(rd(t, 'ws', f"{EC.bundle('dol')}.json")['dol'], [['dollar-barn-llc', 'Dollar Barn LLC', 3, 1, 'KY OH', 0, 0, 0, 0, 0, 0, 0, 'O', *[0] * len(LATER)]])
             self.assertEqual(rd(t, 'wp', f"{EC.bundle('w-red-barn-inc')}.json")['pages']['w-red-barn-inc']['name'], 'Red Barn Inc')
             os.makedirs(os.path.join(t, 'os'))
             json.dump({'rows': [['21095', 'Harlan County', 'KY']]}, open(os.path.join(t, 'counties.json'), 'w'))

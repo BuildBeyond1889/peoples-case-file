@@ -28,7 +28,7 @@ jobs:
           python-version: '3.12'
       - name: Test publication rules
         run: python -m unittest discover -s collector -p 'test_*.py'
-      - name: Last good copies (EPA owners, OSHA, wage cases, nursing homes, nuclear, oil and gas wells, power plants, pipelines), used only when a new one can't be read
+      - name: Last good copies (EPA owners, OSHA, wage cases, nursing homes, nuclear, oil and gas wells, power plants, pipelines, railroads, trucks, labor charges, hospitals, FDA recalls, banks, banned companies, nonprofits), used only when a new one can't be read
         uses: actions/cache@v4
         with:
           path: |
@@ -40,6 +40,16 @@ jobs:
             nat-cache/well_build.json.gz
             nat-cache/plant_build.json.gz
             nat-cache/pipe_build.json.gz
+            nat-cache/rail_build.json.gz
+            nat-cache/truck_build.json.gz
+            nat-cache/labor_build.json.gz
+            nat-cache/health_build.json.gz
+            nat-cache/recall_build.json.gz
+            nat-cache/bank_build.json.gz
+            nat-cache/ban_build.json.gz
+            nat-cache/nonprofit_build.json.gz
+            nat-cache/raise_build.json.gz
+            nat-cache/labor/*.json.gz
             nat-cache/wells/*_sums.json.gz
           key: lastgood-${{ github.run_id }}
           restore-keys: lastgood-
@@ -63,6 +73,37 @@ jobs:
       - name: Pipelines (accidents from the trimmed copy in data/pipelines; enforcement cases read each run; left out this run if they can't be read)
         continue-on-error: true
         run: python collector/pipelines.py nat --cache nat-cache
+      - name: Railroads (left out this run if the files can't be read)
+        continue-on-error: true
+        run: python collector/rail.py nat --cache nat-cache
+      - name: Trucks and buses (asked in small batches; left out this run if the files can't be read)
+        continue-on-error: true
+        run: python collector/truck.py nat --cache nat-cache --drop-raw
+      - name: Newer labor charges (the two newest months, and four older ones to see how those cases ended; the rest are in data/labor)
+        continue-on-error: true
+        timeout-minutes: 20
+        run: python collector/labor_pull.py nat-cache/labor --base data/labor --again 4 --hours 0.2
+      - name: Labor charges against employers (left out this run if the files can't be read)
+        continue-on-error: true
+        run: python collector/labor.py nat --cache nat-cache
+      - name: Hospitals, home health agencies and hospices (left out this run if Medicare's files can't be read)
+        continue-on-error: true
+        run: python collector/health.py nat --cache nat-cache --drop-raw
+      - name: FDA recalls and warning letters (left out this run if the files can't be read)
+        continue-on-error: true
+        run: python collector/recalls.py nat --cache nat-cache --drop-raw
+      - name: Banks, orders and complaint totals (left out this run if the files can't be read)
+        continue-on-error: true
+        run: python collector/banks.py nat --cache nat-cache
+      - name: Companies barred from federal work (left out this run if the list can't be read)
+        continue-on-error: true
+        run: python collector/banned.py nat --cache nat-cache --drop-raw
+      - name: Federal lawsuits against companies (packed by hand in data/courts; left out this run if it can't be read)
+        continue-on-error: true
+        run: python collector/courts.py nat --cache nat-cache
+      - name: Nonprofits (left out this run if the IRS files can't be read)
+        continue-on-error: true
+        run: python collector/nonprofits.py nat --cache nat-cache --drop-raw
       - name: Oil and gas wells (each state on its own; one that can't be read keeps its last good copy)
         continue-on-error: true
         run: python collector/wells.py nat --cache nat-cache --drop-raw
@@ -71,6 +112,9 @@ jobs:
           if git fetch -q --depth=1 origin sec-data 2>/dev/null; then
             mkdir -p nat-sec && git archive FETCH_HEAD sec | tar -x -C nat-sec
           else echo "no sec-data branch: company pages are built without SEC links"; fi
+      - name: Private fundraising (left out this run if the SEC data has no Form D file)
+        continue-on-error: true
+        run: python collector/raises.py nat --cache nat-cache --sec nat-sec/sec
       - name: USAspending summaries (kept between runs; each yearly file is read once)
         uses: actions/cache@v4
         with:

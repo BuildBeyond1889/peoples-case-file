@@ -27,6 +27,7 @@ import money  # noqa: E402
 import lda as LDA  # noqa: E402
 import links  # noqa: E402
 import epa_companies as EC  # noqa: E402
+from sections import LATER, SUBS, sources  # noqa: E402
 import osha_companies as OC  # noqa: E402
 
 
@@ -218,6 +219,16 @@ LABOR = {'osha': ('insp', 'date', ('viol', 'serious', 'willful', 'repeat', 'open
          'nuke': ('id', 'date', ('viol', 'site', 'counted')),                  # nuclear (NRC, EIA): one row per plant it runs or owns, one per enforcement action that names it
          'well': ('id', 'date', ('wells', 'active', 'idle', 'orphan', 'plugged', 'new', 'other', 'first')),      # oil and gas wells (state files): one row per county and company
          'plant': ('id', 'date', ('run', 'own', 'run_mw', 'own_mw', 'co2')),      # power plants (EIA, eGRID): one row per plant and company
+         'rail': ('id', 'date', ('trains', 'crossings', 'cost', 'dead', 'wdead', 'tdead', 'injured', 'whurt')),      # railroads (FRA): one row per accident, and one per state with the casualty totals
+         'truck': ('id', 'date', ('crashes', 'fatal', 'dead', 'injured', 'insp', 'iviol', 'ioos')),      # trucks and buses (FMCSA): one row per carrier with its totals, and one per deadly crash or spill
+         'labor': ('id', 'date', ('open', 'remedy', 'fired', 'refuse')),      # unfair labor charges (NLRB): one row per charge
+         'health': ('id', 'date', ('hospitals', 'agencies', 'hospices', 'low', 'cuts', 'warns')),      # hospitals and the like (Medicare): one row per provider and company
+         'ban': ('id', 'date', ('health', 'federal')),      # companies barred from federal work or health programs: one row per ban
+         'nonprofit': ('id', 'date', ('orgs', 'revenue', 'leaders', 'lobby')),      # nonprofits (IRS): one row per organization
+         'court': ('id', 'date', ('cases', 'open', 'mass', 'group', 'gov', 'won')),      # federal lawsuits (FJC): one row per kind of suit and court state, with totals
+         'raise': ('id', 'date', ('raises', 'sold', 'insiders')),      # private fundraising (SEC Form D): one row per offering
+         'bank': ('id', 'date', ('banks', 'orders', 'fine', 'complaints', 'late', 'paid')),      # banks and lenders: one row per bank, order, and company's complaint totals
+         'recall': ('id', 'date', ('recalls', 'serious', 'letters', 'open')),      # FDA recalls and warning letters: one row each
          'pipe': ('id', 'date', ('spills', 'sig', 'killed', 'hurt', 'bbl', 'cost', 'cases', 'fine', 'miles', 'services')),      # pipelines (PHMSA): one row per accident, enforcement case and state gas system
          'care': ('ccn', 'fined', ('harm', 'ij', 'fined', 'abuse'))}       # nursing homes (Medicare): one row per home and company
 CARE_MAX = 400
@@ -233,6 +244,24 @@ def labor_sort(v, sect):
         return v
     if sect == 'plant':                # biggest first, working ones before planned ones
         v.sort(key=lambda r: (-r['mw'], -r['new_mw'], r['id']))
+        return v
+    if sect == 'health':               # the ones it owns or runs before the ones it only lends to or serves, hospitals first
+        v.sort(key=lambda r: (not r['stake'], 'HAS'.index(r['kind']), not r['viol'], r['state'], r['id']))
+        return v
+    if sect == 'bank':                 # complaint totals, then its banks (biggest first), then orders, newest first
+        v.sort(key=lambda r: ('TKA'.index(r['what']), -(r['assets'] or 0)))
+        return v
+    if sect == 'court':                # the most suits first
+        v.sort(key=lambda r: (-r['cases'], r['id']))
+        return v
+    if sect == 'nonprofit':            # biggest first
+        v.sort(key=lambda r: (-r['revenue'], r['id']))
+        return v
+    if sect == 'truck':                # each carrier's totals, most crashes first, then the crashes, newest first
+        v.sort(key=lambda r: (r['what'] != 'P', -r['crashes']))
+        return v
+    if sect == 'rail':                 # its totals by state, then the serious accidents, each newest first
+        v.sort(key=lambda r: (r['what'] != 'P', -r['dead'] - r['injured'], not r['viol']))
         return v
     if sect == 'pipe':                 # its gas systems, then the serious records, each newest first
         v.sort(key=lambda r: (r['what'] != 'S', -r['miles'], not r['viol']))
@@ -279,9 +308,11 @@ def osha_block(v, most, sect='osha'):
     """Totals over every matched inspection (or wage case), and the first ones as a table."""
     c = list(v[0]) if v else []
     w = v
+    if sect == 'health':              # the same: 'cited' is how many it owns or runs
+        w = [r for r in v if r['stake']]
     if sect == 'care':                # a lender's or supplier's page never adds up the fines of homes it doesn't own or run
         w, most = [r for r in v if r['stake']], CARE_MAX
-    return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': len(w) if sect == 'care' else sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v if r['state']})},
+    return dict({'cols': c, 'rows': [[r[k] for k in c] for r in v[:most]], 'total': len(v), 'cited': len(w) if sect in ('care', 'health') else sum(1 for r in v if r['viol']), 'states': sorted({r['state'] for r in v if r['state']})},
                 **{k: total(r[k] for r in w) for k in LABOR[sect][2]})
 
 
@@ -465,12 +496,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     stats['land_pages'] = len(land)
     stats['epa_site_pages'] = sum(1 for v in epa.values() if v['sites'])
     stats['epa_case_pages'] = sum(1 for v in epa.values() if v['cases'])
-    src_l = {'osha': {k: v for k, v in meta['sources'].items() if k.startswith('osha_')}, 'wage': {k: v for k, v in meta['sources'].items() if k == 'whd'},
-             'care': {k: v for k, v in meta['sources'].items() if k.startswith('nh_')},
-             'nuke': {k: v for k, v in meta['sources'].items() if k.startswith('nrc_') or k == 'eia860'},
-             'well': {k: v for k, v in meta['sources'].items() if k.startswith('wells_')},
-             'plant': {k: v for k, v in meta['sources'].items() if k in ('eia860', 'egrid')},
-             'pipe': {k: v for k, v in meta['sources'].items() if k.startswith('phmsa_')}}
+    src_l = {t: sources(meta, t) for t in LABOR}
     # companies EPA's record names at the same site
     at, lead_of = defaultdict(list), lambda k: groups[k]['lead'] if k in groups else k
     for k, v in epa.items():
@@ -498,7 +524,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
             obj['beside_total'] = len(v)
         same = only[key]['same'] if key in only else (eco[key]['same'] if key in eco else twins.get(key, [])) + wtwins.get(key, [])
         if same:
-            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'nuclear': len(only[k]['nuke']), 'wells': sum(r['wells'] + r['first'] for r in only[k]['well']), 'plants': len(only[k]['plant']), 'pipelines': len(only[k]['pipe']), 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
+            obj['same_name'] = [dict(ref(k), **({'sites': len(eco[k]['sites']), 'cases': len(eco[k]['cases']), 'states': sorted(eco[k]['states'])} if k in eco else {'inspections': len(only[k]['osha']), 'wage_cases': len(only[k]['wage']), 'homes': len(only[k]['care']), 'nuclear': len(only[k]['nuke']), 'wells': sum(r['wells'] + r['first'] for r in only[k]['well']), 'plants': len(only[k]['plant']), 'pipelines': len(only[k]['pipe']), 'more': {t: len(only[k][t]) for t in LATER if only[k][t]}, 'states': sorted(only[k]['states'])} if k in only else {})) for k in same]
 
     def tie(key, obj, flat=False):
         """What the registers, SEC filings, awards, PAC and lobbying records say, where matched, with their sources."""
@@ -705,7 +731,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
     OC.save(nat, wdone, lcols)
     has.update((k, OC.has(d)) for k, d in wdone.items())
     w_of = {p['legal']: k for k, p in only.items()}
-    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we'), ('plant', 'pp'), ('pipe', 'pi')):
+    for sect, sub in SUBS.items():
         if sect in lcols:
             at = left[sect]['at']
             stats[sect + '_named_links'] = OC.mark(nat, sub, sect, cols[sect], lambda nm, st: (lambda v: w_of.get(v) if isinstance(v, str) else lead_of(v[0]) if v else None)(at.get((nm, st))), keys | set(wdone))
@@ -772,6 +798,7 @@ def build(nat, cache, sec_dir=None, gleif=None, money_in=None, reg_files=None):
                         'with_nuclear': stats['nuke_pages'], 'employer_nuclear_links': stats['w_nuke'],
                         'with_plants': stats['plant_pages'], 'employer_plant_links': stats['w_plant'], 'plant_county_names_linked': stats['plant_named_links'],
                         'with_pipelines': stats['pipe_pages'], 'employer_pipeline_links': stats['w_pipe'], 'pipe_county_names_linked': stats['pipe_named_links'],
+                        **{t: {'pages': stats[t + '_pages'], 'employer_links': stats['w_' + t], 'county_names_linked': stats[t + '_named_links']} for t in LATER},
                         'with_wells': stats['well_pages'], 'employer_wells': stats['w_well'], 'well_county_names_linked': stats['well_named_links'], 'wage_county_names_linked': stats['wage_named_links'],
                         'employer_names': stats['w'], 'employer_names_multi_state': stats['w_multi'], 'employer_inspections': stats['w_osha'], 'osha_county_names_linked': stats['osha_named_links'],
                         'with_epa_sites': stats['epa_site_pages'], 'with_epa_cases': stats['epa_case_pages'],

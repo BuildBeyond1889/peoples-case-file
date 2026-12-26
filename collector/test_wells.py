@@ -46,6 +46,14 @@ class Wells(unittest.TestCase):
         self.assertEqual((r['OK']['wells'], r['OK']['first'], r['KY']['wells'], r['KY']['plugged'], r['KY']['first']), (2, 0, 0, 0, 2))      # Kentucky's name is the driller's, never "the operator"
         self.assertEqual((st['wells'], st['states'], st['names_withheld']), (6, ['KY', 'OK'], 1))
 
+    def test_one_well_once(self):                      # several permits for one well: its most active state wins
+        self.assertEqual(sorted(W.once([('1', 'A', 'x', 'plugged'), ('1', 'B', 'x', 'active'), ('2', 'C', 'x', 'X'), ('', 'D', 'x', 'other'), ('', 'E', 'x', 'other')])), [['B', 'x', 'active'], ['C', 'x', 'X'], ['D', 'x', 'other'], ['E', 'x', 'other']])
+
+    def test_new_states(self):
+        self.assertEqual((W.CO['PR'], W.CO['AL'], W.OH['Final Restoration'], W.OH['Orphan Well - Ready'], W.MI['Orphan'], W.WV['Abandoned Well'], W.WV['Plugged']), ('active', 'X', 'plugged', 'orphan', 'orphan', 'idle', 'plugged'))
+        self.assertTrue(all(W.NOBODY.search(v) for v in ('HISTORIC OWNER', 'OPERATOR UNKNOWN', 'UNKNOWN - DEP PAID PLUGGING CONTRACT')))
+        self.assertEqual(W.add_up('WV', [('ACME GAS LLC', '#005', 'active')], None)['rows'], [['54005', 'ACME GAS LLC', {'active': 1}]])
+
     def test_places(self):
         self.assertEqual([r[0] for r in W.add_up('CA', [('ACME OIL CO', 'Los Angeles Offshore', 'active')], find)['rows']], ['06037'])
         self.assertEqual([r[0] for r in W.add_up('NM', [('ACME OIL CO', 'Dona Ana', 'active')], find)['rows']], ['35013'])

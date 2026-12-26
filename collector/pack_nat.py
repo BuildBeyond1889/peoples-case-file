@@ -9,6 +9,9 @@ same bytes inside, and the browser unpacks it (site/nat.js). meta.json and count
 """
 import concurrent.futures as cf, gzip, json, os, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sections import SUBS  # noqa: E402
+
 
 def pack_file(p):
     with open(p, 'rb') as f:
@@ -24,7 +27,7 @@ def pack_file(p):
 
 def pack(nat):
     files = [os.path.join(nat, 'search.json'), os.path.join(nat, 'links.json'), os.path.join(nat, 'names.json'), os.path.join(nat, 'cty.json')]
-    for d in ('c', 'os', 'wh', 'nh', 'nu', 'we', 'pp', 'pi', 'fam', 'eco', 'wp', 'ws'):
+    for d in ('c', *SUBS.values(), 'fam', 'eco', 'wp', 'ws'):
         d = os.path.join(nat, d)
         if os.path.isdir(d):
             files += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.json')]

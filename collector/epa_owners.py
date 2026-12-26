@@ -92,6 +92,15 @@ def pipe_name(s):
     return bool(s and N.clean(s) == s and '@' not in s and PIPE.search(s) and not ANY_FIRST.search(s) and not HONOR.search(s) and not FAMILY.search(s))
 
 
+RAIL = re.compile(r'\b(rail\w*|r[wr]y?|railnet|terminal|transit|switch\w*|trolley|intermodal|scenic|lines?|central|southern|western|eastern|northern|amtrak|brightline|council|center|facility|authority|commission|transportation|'
+                  r'service|express|yard|cement|polymers|branch|state|bald eagle|valley|north america|kansas city|chevron|site)\b', re.I)
+
+
+def rail_name(s):
+    """The same for railroads (collector/rail.py): everyone who files these forms runs a railroad. Every name this lets through in the 2026 files was read by hand."""
+    return bool(s and N.clean(s) == s and '@' not in s and RAIL.search(s) and not HONOR.search(s) and not FAMILY.search(s))
+
+
 PLACE = re.compile(r'\b(new|north|south|east|west|coast|park|water|valley|city|region\w*|area|bay|lake|river|rouge|division|div)\b', re.I)
 
 
