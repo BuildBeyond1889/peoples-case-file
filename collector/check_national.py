@@ -15,6 +15,7 @@ import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import epa_companies  # noqa: E402
 import osha_companies  # noqa: E402
+import pipelines  # noqa: E402
 import plants  # noqa: E402
 import blm_cases
 import county_index
@@ -27,7 +28,7 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 PHONE = re.compile(r'(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 DROP_LIMIT = 0.10
-WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'), ('wage', 'cases'), ('care', 'homes'), ('nuke', 'sites'), ('plant', 'plants'))
+WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'), ('wage', 'cases'), ('care', 'homes'), ('nuke', 'sites'), ('plant', 'plants'), ('pipe', 'incidents'))
 
 
 def strings(v):
@@ -138,7 +139,7 @@ def check(nat, prev_meta=None, today=None):
             if EMAIL.search(v) or PHONE.search(v):
                 hits['email' if EMAIL.search(v) else 'phone'].append('search')
                 break
-    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we'), ('plant', 'pp')):       # OSHA inspections and wage cases (collector/osha.py, wage.py), one file per county that has any
+    for sect, sub in (('osha', 'os'), ('wage', 'wh'), ('care', 'nh'), ('nuke', 'nu'), ('well', 'we'), ('plant', 'pp'), ('pipe', 'pi')):       # OSHA inspections and wage cases (collector/osha.py, wage.py), one file per county that has any
         cols = meta['cols'].get(sect)
         if not cols:
             continue
@@ -153,6 +154,9 @@ def check(nat, prev_meta=None, today=None):
                         hits['columns'].append(at)
                     if sect == 'plant':               # names EIA files as a utility's, or a big power company's, are allowed too
                         if any(x and not plants.may_show(x, t) for x, t in [(o['name'], o['otype']), *((x[0], x[2]) for x in o['owners'])]):
+                            hits['epa_names'].append(at)
+                    elif sect == 'pipe':              # gas boards and pipeline names without a legal form
+                        if o['name'] and not pipelines.may_show(o['name']) or o['what'] == 'G' and o['city']:
                             hits['epa_names'].append(at)
                     elif any(o.get(k) and o[k] not in national.UTILITIES and names.get(o[k], 0) != o[k] for k in ('name', 'trade')) or any(x[0] not in national.UTILITIES and names.get(x[0], 0) != x[0] for x in o.get('owners') or []):
                         hits['epa_names'].append(at)
@@ -205,7 +209,7 @@ def check(nat, prev_meta=None, today=None):
                     probs.append(f'wp/{fn}: a page in the wrong bundle')
                 if any(names.get(x, 0) != x or not epa_companies.legal(x, ()) for x in [d['name'], *d['also']]):
                     hits['epa_names'].append('wp/' + fn)
-                if any(len(r) != len(w['cols'][t]) for t in ('osha', 'wage', 'care', 'nuke', 'well', 'plant') if t in d for r in d[t]['rows']) or not any(d.get(t) for t in ('osha', 'wage', 'care', 'nuke', 'well', 'plant')):
+                if any(len(r) != len(w['cols'][t]) for t in ('osha', 'wage', 'care', 'nuke', 'well', 'plant', 'pipe') if t in d for r in d[t]['rows']) or not any(d.get(t) for t in ('osha', 'wage', 'care', 'nuke', 'well', 'plant', 'pipe')):
                     hits['columns'].append('wp/' + fn)
                 for v in strings(d):
                     if EMAIL.search(v) or PHONE.search(v):
@@ -226,7 +230,7 @@ def check(nat, prev_meta=None, today=None):
         probs.append('wp/: the number of pages does not match meta.json')
     for k, v in hits.items():
         if v:
-            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wh/', 'nh/', 'nu/', 'we/', 'pp/', 'wp/')) else f'c/{v[0]}.json'))
+            probs.append(f'{len(v)} {k} problem(s), first in ' + ('search.json' if v[0] == 'search' else v[0] if v[0].startswith(('fam/', 'eco/', 'os/', 'wh/', 'nh/', 'nu/', 'we/', 'pp/', 'pi/', 'wp/')) else f'c/{v[0]}.json'))
     if files != len(idx['rows']):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:

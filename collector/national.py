@@ -53,12 +53,15 @@ SOURCES = {
     'nh_fine': ('Medicare: nursing home fines and payment denials', 'https://data.cms.gov/provider-data/dataset/g6vv-u9sr'),
     'nh_cite': ('Medicare: nursing home health citations', 'https://data.cms.gov/provider-data/dataset/r5ix-sfxw'),
     'eia860': ('EIA: form 860, power plant owners and shares, {year}', 'https://www.eia.gov/electricity/data/eia860/xls/eia860{year}.zip'),
+    'phmsa_enf': ('PHMSA: pipeline safety enforcement cases since 2002', 'https://primis.phmsa.dot.gov/enforcement-documents/PHMSA%20Pipeline%20Enforcement%20Raw%20Data.txt'),
+    'phmsa_inc': ('PHMSA: pipeline incident reports, 1986 to now', 'https://www.phmsa.dot.gov/'),      # downloaded by a person: collector/pipelines.py
+    'phmsa_gas': ('PHMSA: gas distribution annual reports, {year}', 'https://www.phmsa.dot.gov/'),
     'egrid': ('EPA eGRID: power plant output and air pollution, {year}', EGRID_URL),
     'gaz_zcta': ('Census Gazetteer, ZIP code areas', 'https://www2.census.gov/geo/docs/maps-data/data/gazetteer/{year}_Gazetteer/{year}_Gaz_zcta_national.zip'),
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
-WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj', 'whd', 'nh_info', 'nh_own', 'nh_fine', 'nh_cite', 'eia860'}      # the case file names individuals; the Labor Department's give employers' addresses and injured people's ages
+WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj', 'whd', 'nh_info', 'nh_own', 'nh_fine', 'nh_cite', 'eia860', 'phmsa_enf'}      # the case file names individuals; the Labor Department's give employers' addresses and injured people's ages
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',

@@ -254,9 +254,19 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **No page:** names without a legal form (Tennessee Valley Authority, PacifiCorp, Basin Electric Power Coop) are on county pages only, by the matching rule.
 - **First build:** 14,327 plants that can run (1,376,742 MW, the same as EIA's sheet), 1,903 only planned, 4 with no county.
 
+## Pipelines (2026-12-26)
+
+- **`collector/pipelines.py`**, after power plants and before the company pages. Writes `nat/pi/<FIPS>.json`, `pipe_*` counts and `pipe_rows.json.gz`.
+- **Sources:** PHMSA. Enforcement cases since 2002 are read each run from primis.phmsa.dot.gov (its robots.txt allows it). The accident files and gas annual reports are on www.phmsa.dot.gov, which refuses scripts: a person downloads them. Never fetch them by script.
+- **To refresh:** download `PHMSA_Pipeline_Safety_Flagged_Incidents.zip` and `annual_gas_distribution_2010_present.zip` in a browser, then `python collector/pipelines.py trim <incidents.zip> <gas.zip> --cache <cache>`, which rewrites `data/pipelines/incidents.json.gz`. Commit that file only: the raw ones name the people who filed.
+- **Trimmed copy:** no contacts, addresses or coordinates; no town for gas lines to homes and businesses. Reports from 2010 on (one form). Older files are used only for which states an operator is in.
+- **Matching:** cases have no place. The states an operator number reports from are the shared fact (tpc-match-1.0 otherwise unchanged). A case with no known state joins no existing page.
+- **Names:** `company_name`, or a pipeline word and no first name (`epa_owners.pipe_name`; the 2026 list was read by hand). `pipelines.may_show` is the same rule for `check_national.py`.
+- **First build:** 9,830 reports (199 killed, 864 hospitalized, 1,391,399 barrels), 354 with no county, mostly offshore; 5,065 cases, 47 withdrawn ones left out; 1,362 gas systems.
+
 ## Map choices (state, color counties by)
 
-- `collector/county_index.py` writes `nat/cty.json`: 18 totals per county, copied from each county file's `counts`. It runs after `families.py`; `check_national.py` rereads a spread of counties against it. `null` is no data, `0` is a real zero.
+- `collector/county_index.py` writes `nat/cty.json`: 20 totals per county, copied from each county file's `counts`. It runs after `families.py`; `check_national.py` rereads a spread of counties against it. `null` is no data, `0` is a real zero.
 - Wells cover only the states in `meta.stats.well.by_state`; orphaned wells only the states whose files mark any.
 - `meta.county_index` names the columns. Without it (an older build) the page offers only the state filter and the usual county dots.
 - A new source: add its column to `COLS` in `county_index.py` and one line to `BY` in `site/nat.js`, under its topic.

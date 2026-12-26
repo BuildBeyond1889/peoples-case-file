@@ -24,6 +24,8 @@ COLS = {
     'power_mw': ('plant_sites', ['plant_mw']),
     'power_co2': ('plant_sites', ['plant_co2']),
     'power_new': ('plant_sites', ['plant_new_mw']),
+    'spills': ('pipe_total', ['pipe_total']),
+    'spill_bbl': ('pipe_total', ['pipe_bbl']),
     'osha_serious': ('osha_inspections', ['osha_serious']),
     'osha_deaths': ('osha_inspections', ['osha_deaths']),
     'wage_back': ('wage_cases', ['wage_back']),

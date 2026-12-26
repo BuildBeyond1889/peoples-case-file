@@ -83,6 +83,15 @@ def power_name(s):
     return bool(s and N.clean(s) == s and '@' not in s and POWER.search(s) and not ANY_FIRST.search(s) and not HONOR.search(s) and not FAMILY.search(s))
 
 
+PIPE = re.compile(r'\b(pipe\s?lines?|gas|natural|oil|petroleum|petro\w*|energy|power|transmission|midstream|terminals?|lng|storage|chemicals?|refin\w+|utilit\w+|city of|town of|county|municipal|district|'
+                  r'dept|department|authority|commission|transportation|gathering|resources|propane|electric|exploration|production|operating|crude|apartments|logistics|offshore)\b', re.I)
+
+
+def pipe_name(s):
+    """The same for pipeline operators (collector/pipelines.py). Every name this lets through in the 2026 files was read by hand."""
+    return bool(s and N.clean(s) == s and '@' not in s and PIPE.search(s) and not ANY_FIRST.search(s) and not HONOR.search(s) and not FAMILY.search(s))
+
+
 PLACE = re.compile(r'\b(new|north|south|east|west|coast|park|water|valley|city|region\w*|area|bay|lake|river|rouge|division|div)\b', re.I)
 
 
