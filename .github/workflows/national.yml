@@ -28,8 +28,10 @@ jobs:
           python-version: '3.12'
       - name: Test publication rules
         run: python -m unittest discover -s collector -p 'test_*.py'
-      - name: Last good copies (EPA owners, OSHA, wage cases, nursing homes, nuclear, oil and gas wells, power plants, pipelines, railroads, trucks, labor charges, hospitals, FDA recalls, banks, banned companies, nonprofits), used only when a new one can't be read
-        uses: actions/cache@v4
+      # GitHub finds a saved cache only under the exact same path list, so the list below is one folder and must stay that way.
+      # Adding a path here would lose every last good copy (it did, on each release up to Dec 26, 2026). New sections are picked up by keep.sh.
+      - name: Last good copies saved under the old list (only until nat-keep has been saved once)
+        uses: actions/cache/restore@v4
         with:
           path: |
             nat-cache/frs_owners.json.gz
@@ -53,6 +55,14 @@ jobs:
             nat-cache/wells/*_sums.json.gz
           key: lastgood-${{ github.run_id }}
           restore-keys: lastgood-
+      - name: Last good copies, used only when a new one can't be read
+        uses: actions/cache@v4
+        with:
+          path: nat-keep
+          key: keep-${{ github.run_id }}
+          restore-keys: keep-
+      - name: Put the last good copies in place
+        run: bash collector/keep.sh restore nat-keep nat-cache data/lastgood
       - name: Build the national layer
         run: python collector/national.py nat --cache nat-cache
       - name: OSHA inspections (left out this run if the Labor Department's files can't be read)
@@ -143,6 +153,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download nat-data -p meta.json -O prev-meta.json || echo "no previous build"
+      - name: Keep this run's last good copies
+        run: bash collector/keep.sh save nat-keep nat-cache
       - name: Check before publishing (privacy, dates, coordinates, row counts)
         run: python collector/check_national.py nat prev-meta.json
       - name: Tile tool (tippecanoe, pinned commit; cached)
