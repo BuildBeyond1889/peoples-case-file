@@ -121,7 +121,7 @@ class Privacy(unittest.TestCase):
         for cols in (N.FAC_COLS, N.MINE_COLS, N.TRI_COLS, N.WATER_COLS):
             self.assertFalse([c for c in cols if C.FORBIDDEN_COLS.search(c)], cols)
         self.assertFalse([c for c in N.SDWA_SYSTEM_FIELDS if C.FORBIDDEN_COLS.search(c)])
-        self.assertIn('sdwa', N.WITHHELD_RAW)
+        self.assertNotIn('sdwa', N.PUBLISHED_RAW)
 
     def test_suppression_record_and_field(self):
         mine = ['4401234', 'Test Mine', -83.2, 36.8] + [None] * (len(N.MINE_COLS) - 4)

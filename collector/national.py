@@ -110,7 +110,9 @@ SOURCES = {
     'acs_b01001': ('Census ACS 5-year, B01001 sex by age (block groups)', 'https://www2.census.gov/programs-surveys/acs/summary_file/{year}/table-based-SF/data/5YRData/acsdt5y{year}-b01001.dat'),
 }
 # Raw files with person-contact columns: SHA-256 is published, the file is not (collector/privacy.py CONTACT_FILES).
-WITHHELD_RAW = {'sdwa', 'epa_cases', 'osha_insp', 'osha_viol', 'osha_inj', 'whd', 'nh_info', 'nh_own', 'nh_fine', 'nh_cite', 'eia860', 'phmsa_enf'}      # the case file names individuals; the Labor Department's give employers' addresses and injured people's ages
+# The only raw files that go in the public monthly archive (raw_archive.sh). Everything else gets its SHA-256 only: many of those files name people,
+# or give employers' addresses or injured people's ages. Add a source here only after reading what its file holds.
+PUBLISHED_RAW = {'gaz', 'gaz_zcta', 'echo', 'msha_mines', 'msha_history', 'msha_viol', 'tri', 'cenpop', 'acs_c17002', 'acs_b01001', 'cws_areas', 'npdes', 'npdes_eff', 'egrid'}
 
 FLAG_LABELS = {
     'serious_no_enforcement': 'Serious noncompliance, no formal enforcement',
@@ -175,7 +177,7 @@ def download(key, url, cache, max_age_days):
             h.update(b)
     return path, {'title': SOURCES[key][0], 'url': url, 'file': name, 'bytes': os.path.getsize(path), 'sha256': h.hexdigest(),
                   'pulled': dt.datetime.fromtimestamp(os.path.getmtime(path), dt.timezone.utc).isoformat(timespec='seconds'),
-                  'raw_published': key not in WITHHELD_RAW}
+                  'raw_published': key in PUBLISHED_RAW}
 
 
 def first_available(key, years, cache, max_age):

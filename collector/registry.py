@@ -84,7 +84,7 @@ def download(st, cache, max_age_days=3):
         for b in iter(lambda: f.read(1 << 22), b''):
             h.update(b)
     return p, {'title': r['title'], 'url': r['page'], 'file': os.path.basename(p), 'bytes': os.path.getsize(p), 'sha256': h.hexdigest(),
-               'pulled': time.strftime('%Y-%m-%d', time.gmtime(os.path.getmtime(p))), 'raw_published': True, 'licence': r['licence']}
+               'pulled': time.strftime('%Y-%m-%d', time.gmtime(os.path.getmtime(p))), 'raw_published': False, 'licence': r['licence']}
 
 
 def load(st, path, wanted):

@@ -230,23 +230,13 @@ jobs:
           sha256sum nat-latest.tar.gz > nat-latest.tar.gz.sha256
           gh release view nat-data >/dev/null 2>&1 || gh release create nat-data --title "National layer (built data)" --notes "Built county files for the site (collector/national.py), replaced every week. Not raw records: the raw national files are archived monthly in the national-raw-YYYY-MM releases, with SHA-256 in meta.json."
           gh release upload nat-data nat-latest.tar.gz nat-latest.tar.gz.sha256 meta.json --clobber
-      - name: Archive the raw national files (once a month; contact-bearing files are SHA-256 only)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="national-raw-$(date -u +%Y-%m)"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "raw archive $TAG already exists"; exit 0; fi
-          python - <<'EOF'
-          import json, os
-          m = json.load(open('nat/meta.json'))
-          keep = [s['file'] for s in m['sources'].values() if s.get('raw_published') and s.get('file') and os.path.exists(os.path.join('nat-cache', s['file']))]   # GLEIF, SEC, FEC and LDA entries name no single file
-          open('raw-files.txt', 'w').write('\n'.join(os.path.join('nat-cache', f) for f in keep))
-          json.dump(m['sources'], open('national-raw-manifest.json', 'w'), indent=1)
-          EOF
-          gh release create "$TAG" --title "National raw files $TAG" --notes "Unchanged national downloads used by the national layer this month, with SHA-256 in national-raw-manifest.json. Files with named contact details (EPA SDWA download) are not published; their SHA-256 is in the manifest."
-          xargs -a raw-files.txt gh release upload "$TAG" national-raw-manifest.json
       - name: Redeploy the site with the new county files
         if: github.event_name != 'workflow_dispatch' || inputs.redeploy
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run build.yml --ref main -f mode=site   # only the national files changed; don't depend on EPA being up
+      - name: Archive the raw national files (once a month; files that name people are SHA-256 only)
+        continue-on-error: true      # the site is already on its way; a run cut short is finished by the next one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash collector/raw_archive.sh "national-raw-$(date -u +%Y-%m)" nat nat-cache || { echo "::warning title=Raw archive::this month's raw archive is not complete; the next run tries again"; exit 1; }

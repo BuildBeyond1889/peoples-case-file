@@ -315,6 +315,11 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 - **`collector/stateorders.py`**. Texas (TCEQ orders and judgments), Connecticut and Delaware, from the states' open-data portals. Terms read 2027-01-01: TCEQ calls its web content public domain and asks for credit; Connecticut's files are marked public domain; Delaware's are public data, as is, with no limit on reuse. The hold on Texas covers only its tax list (9cir-efmm).
 - Seen and not used: Texas notices of violation and enforcement (they name the site, not the owner), Maryland air permits and Texas water permits (EPA already covers them).
 
+## Raw archive and the name rule (2027-01-01)
+
+- **`collector/raw_archive.sh`** puts the month's raw files in a public release, only those in `national.PUBLISHED_RAW`. Files over 2 GB go up in parts. It runs after the site update starts, so it can't hold the site back.
+- **Tightening `epa_owners.company_name` stops every site update until a national run on the new code has finished:** build.yml checks the published files with today's rule. Push such a change only when a national run can start at once.
+
 ## SEC cases and meat plants (2027-01-01)
 
 - **`home/sec_cases.py`** (this PC, weekly with the SEC run; OK'd 2027-01-01) reads the SEC's two case lists and keeps companies only. **`collector/seccases.py`** groups releases by file number; name-only pages. Parties that can't be split with certainty are left out.
