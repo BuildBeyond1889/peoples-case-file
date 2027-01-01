@@ -7,6 +7,8 @@
 set -euo pipefail
 TAG=$1 NAT=$2 CACHE=$3 HERE=$(cd "$(dirname "$0")" && pwd) PART=${PART:-1900M}
 if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | tr -d '\r' | grep -qx SHA256SUMS.txt; then echo "raw archive $TAG is complete"; exit 0; fi
+# GitHub sometimes answers an upload with a server error, so each one gets four tries.
+up() { local i; for i in 1 2 3 4; do gh release upload "$TAG" "$@" --clobber && return 0; [ "$i" = 4 ] || sleep $((i * ${WAIT:-20})); done; return 1; }
 OUT=$(mktemp -d)
 python "$HERE/raw_archive.py" "$NAT" "$CACHE" "$OUT"
 gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "National raw files $TAG" --notes "Unchanged national downloads used by the national layer this month. SHA256SUMS.txt covers every file here; national-raw-manifest.json has every source, with the SHA-256 of files that are not published because they name people or give contact details. A file too big for one upload is in parts: cat NAME.part-* > NAME."
@@ -16,12 +18,12 @@ while IFS= read -r f; do
   if [ "$(stat -c %s "$CACHE/$f")" -gt "$(numfmt --from=iec "$PART")" ]; then
     split -b "$PART" -d "$CACHE/$f" "$OUT/$f.part-"
     (cd "$OUT" && sha256sum "$f".part-*) >> "$OUT/SHA256SUMS.txt"
-    gh release upload "$TAG" "$OUT/$f".part-* --clobber
+    up "$OUT/$f".part-*
     rm -f "$OUT/$f".part-*
   else
-    gh release upload "$TAG" "$CACHE/$f" --clobber
+    up "$CACHE/$f"
   fi
   echo "archived $f"
 done < "$OUT/files.txt"
-gh release upload "$TAG" "$OUT/national-raw-manifest.json" --clobber
-gh release upload "$TAG" "$OUT/SHA256SUMS.txt" --clobber
+up "$OUT/national-raw-manifest.json"
+up "$OUT/SHA256SUMS.txt"
