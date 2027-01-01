@@ -304,6 +304,23 @@ The engine's review queue held 37,505 unmerged pairs. With the same rule (tpc-ma
 
 - **`collector/recalls.py`**. openFDA's enforcement reports: products of one event count once, the most serious stands for it. County from the firm's ZIP code. The warning letters export holds 1,000 letters, not all, with no address: those rows have no state, so they join nothing.
 
+## Product and car recalls, FTC orders (2027-01-01)
+
+- **`collector/goods.py`**. CPSC's recall feed (names a company and its town: joined by name and state, county from the town), NHTSA's recall file (no address: name pages only) and CPSC's settlements from the Federal Register's API (name pages only). NHTSA cuts the filer's name at 40 characters, so the full legal name is read from the start of its own summary when it is plainly the same company.
+- **`collector/trade.py`**. FTC proposed consent orders from the Federal Register's API. ftc.gov turns programs away, and so does fsis.usda.gov (meat plants): neither is fetched by script.
+- Search letters must be unique (`test_sections`). Banks and nonprofits shared letters with lobbying and mines until this date.
+
+## State environmental orders (2027-01-01)
+
+- **`collector/stateorders.py`**. Texas (TCEQ orders and judgments), Connecticut and Delaware, from the states' open-data portals. Terms read 2027-01-01: TCEQ calls its web content public domain and asks for credit; Connecticut's files are marked public domain; Delaware's are public data, as is, with no limit on reuse. The hold on Texas covers only its tax list (9cir-efmm).
+- Seen and not used: Texas notices of violation and enforcement (they name the site, not the owner), Maryland air permits and Texas water permits (EPA already covers them).
+
+## SEC cases and meat plants (2027-01-01)
+
+- **`home/sec_cases.py`** (this PC, weekly with the SEC run; OK'd 2027-01-01) reads the SEC's two case lists and keeps companies only. **`collector/seccases.py`** groups releases by file number; name-only pages. Parties that can't be split with certainty are left out.
+- **`collector/meat.py`**. USDA's plant directory and demographic file, downloaded by hand (fsis.usda.gov refuses programs) and reduced with `--pack` to `data/usda/plants.json.gz`. Refresh: download both CSVs again and run the command in the file's header.
+- **Names:** `epa_owners.PERSON_AND` now hides 'JANE DOE AND ACME LLC' everywhere (378 names on 2027-01-01).
+
 ## Banks and lenders (2026-12-26)
 
 - **`collector/banks.py`**. FDIC (active banks), OCC and Federal Reserve orders against institutions, CFPB actions and complaint totals (never a single complaint). The FDIC's own orders have no file a script may read.

@@ -27,6 +27,11 @@ COLS = {
     'spills': ('pipe_total', ['pipe_total']),
     'spill_bbl': ('pipe_total', ['pipe_bbl']),
     'recalls': ('recall_total', ['recall_total']),
+    'state_orders': ('state_total', ['state_total']),
+    'state_fines': ('state_total', ['state_fines']),
+    'meat': ('meat_total', ['meat_total']),
+    'meat_over': ('meat_total', ['meat_over']),
+    'goods': ('goods_total', ['goods_total']),
     'banned': ('ban_total', ['ban_total']),
     'np_revenue': ('nonprofit_total', ['nonprofit_revenue']),
     'np_revoked': ('nonprofit_total', ['nonprofit_revoked']),
@@ -56,7 +61,7 @@ NOT_IN = {'sued': {'CT'}, 'rail_acc': {'CT'}, 'rail_dead': {'CT'}}
 def states_with(meta):
     """{column: the only states it covers}. A state whose file marks no orphaned well anywhere doesn't track them."""
     by = ((meta.get('stats') or {}).get('well') or {}).get('by_state') or {}
-    return {'wells': {s for s, v in by.items() if v.get('wells')}, 'orphans': {s for s, v in by.items() if v.get('orphan')}}
+    return {'wells': {s for s, v in by.items() if v.get('wells')}, 'orphans': {s for s, v in by.items() if v.get('orphan')}, **{k: {'TX', 'CT', 'DE'} for k in ('state_orders', 'state_fines')}}
 
 
 def values(counts, state, only):

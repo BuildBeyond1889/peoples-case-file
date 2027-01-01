@@ -92,7 +92,7 @@ jobs:
         run: |
           if git fetch -q --depth=1 origin sec-data 2>/dev/null; then
             mkdir -p site/sec && git archive FETCH_HEAD sec | tar -x -C site --strip-components=0
-            rm -f site/sec/formd.json.gz   # read by national.yml only
+            rm -f site/sec/formd.json.gz site/sec/cases.json.gz   # read by national.yml only
             echo "SEC data: $(cat site/sec/meta.json)" >> "$GITHUB_STEP_SUMMARY"
           else echo "no sec-data branch yet" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Add the national layer (built weekly by national.yml, nat-data release)

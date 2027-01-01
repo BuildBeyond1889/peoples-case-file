@@ -16,9 +16,14 @@ SECT = {
     'labor': ('lb', 'J', ('nlrb',)),                # unfair labor charges (labor.py)
     'health': ('hs', 'X', ('hc_',)),                # hospitals, home health agencies, hospices (health.py)
     'recall': ('fd', 'F', ('fda_',)),               # FDA recalls and warning letters (recalls.py)
-    'bank': ('bk', 'B', ('fdic', 'occ', 'fed', 'cfpb_')),   # banks, orders against them, complaint totals (banks.py)
+    'goods': ('gd', 'I', ('cpsc', 'nhtsa')),        # consumer product and car recalls, product safety penalties (goods.py)
+    'trade': ('tr', 'Q', ('ftc_',)),               # FTC consent orders (trade.py)
+    'state': ('se', 'a', ('state_',)),             # environmental orders by state agencies (stateorders.py). The capital letters are used up
+    'seccase': ('sc', 'c', ('seccase_',)),         # SEC cases naming a company (seccases.py)
+    'meat': ('mp', 'b', ('fsis_',)),               # meat, poultry and egg plants (meat.py)
+    'bank': ('bk', 'Z', ('fdic', 'occ', 'fed', 'cfpb_')),   # banks, orders against them, complaint totals (banks.py)
     'ban': ('bn', 'D', ('oig', 'sam')),            # companies barred from federal work or health programs (banned.py)
-    'nonprofit': ('np', 'M', ('irs_',)),           # nonprofits' tax returns (nonprofits.py)
+    'nonprofit': ('np', 'Y', ('irs_',)),           # nonprofits' tax returns (nonprofits.py)
     'raise': ('fr', 'V', ('sec_formd',)),          # private fundraising (raises.py)
     'court': ('ct', 'S', ('fjc',)),                # federal lawsuits against companies (courts.py)
 }

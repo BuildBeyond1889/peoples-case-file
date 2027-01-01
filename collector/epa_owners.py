@@ -78,6 +78,10 @@ ANY_FIRST = re.compile(r'\b(?:' + FIRST + r'|jane|alice|anne|ann|ruth|rose|judy|
                        r'peter|henry|douglas|roy|philip|alan|allen|albert|willie|randy|howard|vincent|russell|bruce|keith|craig|todd|jesse|greg|larry|leo|leroy|clarence|earl|ernest|stanley|leonard|nathan|kyle|ethan|adam|aaron|ben|benjamin|jose|juan|luis|carlos|maria|sam|tim|terry|wayne|glenn?|dale|doug)\b', re.I)
 
 
+# 'JANE DOE AND ACME LLC' is a person and a company, not one name. 'JAMES SMITH AND SONS INC' is one.
+PERSON_AND = re.compile(r"^(?=" + ANY_FIRST.pattern + r")([a-z]+ (?:[a-z][\w'.-]*\.? )?[a-z][\w'-]+),? (?:and|&) (?!(?:sons?|bros|brothers|daughters?|associates?|assoc|company|co|partners|family)\b)", re.I)
+
+
 def power_name(s):
     """A name with a power-industry word and no first name in it (collector/plants.py asks for 100 megawatts as well)."""
     return bool(s and N.clean(s) == s and '@' not in s and POWER.search(s) and not ANY_FIRST.search(s) and not HONOR.search(s) and not FAMILY.search(s))
@@ -149,6 +153,8 @@ def _no_people(s):
         return None
     if re.fullmatch(r'(?:' + FIRST + r') (?:[a-z]\.? )?(?:bank|bureau|state|college|company)', s, re.I):
         return None                                      # 'JANE BANK': more likely a surname
+    if (m := PERSON_AND.match(s)) and _maybe_person(m.group(1)):
+        return None
     if HONOR.match(s) or re.search(r'[\s,(-](mr|mrs|ms|miss)\. ', s, re.I) or ROLE.search(OFFICE.sub('', s) if GOV.search(s) or re.search(r'\bco\b', s, re.I) else s):
         return None
     head, sep, rest = s.partition(' - ')

@@ -60,6 +60,7 @@ def main():
     if r.returncode:
         sys.exit('Collector stopped with an error - see the log in the data folder. Nothing was published.')
     subprocess.run([sys.executable, os.path.join(REPO, 'home', 'form_d.py')])   # private fundraising; if it fails, the last result stays
+    subprocess.run([sys.executable, os.path.join(REPO, 'home', 'sec_cases.py')])   # the SEC's case lists; the same
     if '--no-publish' in args:
         return
     pub = os.path.join(os.path.dirname(REPO), 'publish')   # next to repo\ on C:; git could not write on the D: drive

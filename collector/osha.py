@@ -215,6 +215,7 @@ def publish(nat, cache, sect, sub, listed, named, counts, cols, all_cols, none, 
     """Write the county lists (<nat>/<sub>/), the county counts, the rows for the company pages and the notes in meta.json. -> bytes written"""
     with open(os.path.join(nat, 'counties.json'), encoding='utf-8') as fh:
         cty = [r[0] for r in json.load(fh)['rows']]
+    os.makedirs(os.path.join(nat, sub), exist_ok=True)      # a section that only shows on company pages has no county files, but the later steps read every folder
     items, sup = privacy.load_suppressions(), {}
     size = 0
     for f in cty:

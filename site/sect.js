@@ -135,7 +135,7 @@ window.TPCSect = (H) => {
   const ordFacts = (x) => [e(x.agency), x.fine ? `<span class="hot">${usd(x.fine)}</span>` : '', x.ended ? `ended ${e(x.ended)}` : ''].filter(Boolean).join(' · ');
   const ord = (x) => `${x.url ? `<a href="${e(x.url)}" target="_blank" rel="noopener">${e(x.type)} ↗</a>` : e(x.type)}`;
   const bank = {
-    sub: 'bk', letter: 'B', label: 'Banks and lenders', caps: 'BANK', word: (v) => pl(v, 'bank or lender record'), src: ['fdic', 'occ', 'fed', 'cfpb_act', 'cfpb_talk'],
+    sub: 'bk', letter: 'Z', label: 'Banks and lenders', caps: 'BANK', word: (v) => pl(v, 'bank or lender record'), src: ['fdic', 'occ', 'fed', 'cfpb_act', 'cfpb_talk'],
     any: (k) => k.bank_total,
     li: (x) => (x.what === 'K' ? li([x.name, x.city, x.parent, 'bank'], `<b>${x.name ? (x.page ? H.famLink(x.page, x.name) : e(x.name)) : 'name not shown'}</b>${x.city ? ` <span class="muted-s">${e(x.city)}</span>` : ''}${x.parent ? `<br><span class="muted-s">owned by ${owner(x, x.parent)}</span>` : ''}`, `${usd(x.assets)} in assets`)
       : li([x.date, x.name, x.city, x.agency, x.type, x.about], `<b>${e(x.date)}</b> · ${ord(x)}<br><span class="muted-s">${x.name ? (x.page ? H.famLink(x.page, x.name) : e(x.name)) : 'name not shown'}${x.city ? `, ${e(x.city)}` : ''} · ${ordFacts(x)}</span>${x.about ? `<br><span class="muted-s">${e(x.about)}</span>` : ''}`, '')),
@@ -181,7 +181,7 @@ window.TPCSect = (H) => {
     x.lobby ? `${usd(x.lobby)} to lobbyists` : (x.flags || '').includes('L') ? 'lobbied' : '', (x.flags || '').includes('P') ? 'spent on political campaigns' : '', (x.flags || '').includes('X') ? '<span class="hot">reported an improper benefit to an insider</span>' : ''].filter(Boolean).join(' · ');
   const npLink = (x) => `<a href="https://projects.propublica.org/nonprofits/organizations/${e(+x.id)}" target="_blank" rel="noopener">EIN ${e(x.id.slice(0, 2))}-${e(x.id.slice(2))} ↗</a>`;
   const nonprofit = {
-    sub: 'np', letter: 'M', label: 'Nonprofits', caps: 'NONPROFIT', word: (v) => pl(v, 'nonprofit tax return'), src: ['irs_eo', 'irs_990', 'irs_gone'],
+    sub: 'np', letter: 'Y', label: 'Nonprofits', caps: 'NONPROFIT', word: (v) => pl(v, 'nonprofit tax return'), src: ['irs_eo', 'irs_990', 'irs_gone'],
     any: (k) => k.nonprofit_big,
     li: (x) => li([x.name, x.city, NK[x.kind], NF[x.field]], `<b>${x.page ? H.famLink(x.page, x.name) : e(x.name)}</b>${x.city ? ` <span class="muted-s">${e(x.city)}</span>` : ''}<br><span class="muted-s">${NK[x.kind]}${NF[x.field] ? `, ${NF[x.field]}` : ''} · year ending ${e(x.date)} · ${npFacts(x)}</span><br><span class="muted-s">${npLink(x)}</span>`, `${usd(x.revenue)} revenue`),
     row: (x) => li([x.city, NK[x.kind], NF[x.field], ...inSt(x)], `<b>${NK[x.kind][0].toUpperCase() + NK[x.kind].slice(1)}${NF[x.field] ? `, ${NF[x.field]}` : ''}</b> <span class="muted-s">${x.city ? e(x.city) + ', ' : ''}${at(x)}</span><br><span class="muted-s">year ending ${e(x.date)} · ${npFacts(x)}</span><br><span class="muted-s">${npLink(x)}</span>`, `${usd(x.revenue)} revenue`),
@@ -237,5 +237,110 @@ window.TPCSect = (H) => {
     mix: { sued: 'Counted where the person or business that sued is from, not where the company is. Connecticut is missing: the courts still use its old counties.' },
     filters: [[1, 'Product injury', (x) => x.kind === 'P'], [1, 'Workers’ rights', (x) => x.kind === 'W'], [1, 'Credit and calls', (x) => x.kind === 'C'], [1, 'Civil rights and access', (x) => x.kind === 'A'], [2, 'Still open', (x) => x.open > 0], [3, 'By the US government', (x) => x.gov > 0], [3, 'Class actions', (x) => x.group > 0], [4, 'Judgment against the company', (x) => x.won > 0]],
   };
-  return { rail, truck, labor, health, recall, bank, ban, nonprofit, raise, court };
+  // Product and car recalls, product safety penalties (collector/goods.py)
+  const GR = { M: 'maker', I: 'importer', D: 'distributor', R: 'seller' }, GT = { V: 'vehicle', E: 'vehicle part', T: 'tire', C: 'child seat' }, GW = { D: 'owners told not to drive it', P: 'owners told to park it outside' };
+  const gdNote = () => `Product recalls come from the Consumer Product Safety Commission (CPSC) and car recalls from the National Highway Traffic Safety Administration (NHTSA), since ${e(st('goods').first || '')}. A company starts most recalls itself, and a recall is how a problem gets fixed.`;
+  const gdUrl = (x) => (x.url ? `<a href="${e(x.url)}" target="_blank" rel="noopener">${x.kind === 'C' ? 'recall notice' : x.kind === 'N' ? 'recall ' + e(x.id.slice(1)) : 'settlement'} ↗</a>` : '');
+  const gdBody = (x) => `${x.why ? `<br><span class="muted-s">why: ${e(x.why)}</span>` : ''}${x.harm ? `<br><span class="muted-s">reported: ${e(x.harm)}</span>` : ''}`;
+  const gdFacts = (x) => [x.deadly ? '<span class="hot">notice warns of a risk of death</span>' : '', ...[...(x.warn || '')].map((k) => `<span class="hot">${GW[k]}</span>`), x.kind === 'C' && x.role ? H.andList([...x.role].map((k) => GR[k])) : '', gdUrl(x)].filter(Boolean).join(' · ');
+  const gdText = (x) => [x.date, x.name, x.city, x.what, x.why, x.harm, x.kind === 'N' ? GT[x.role] : ''];
+  const goods = {
+    sub: 'gd', letter: 'I', label: 'Product and car recalls', caps: 'RECALL', word: (v) => pl(v, 'recall record'), src: ['cpsc', 'nhtsa', 'cpsc_fines'],
+    any: (k) => k.goods_total,
+    li: (x) => li(gdText(x), `<b>${e(x.what || 'product')}</b><br><span class="muted-s">${e(x.date)} · ${x.name ? (x.page ? H.famLink(x.page, x.name) : e(x.name)) : 'company not named here'}${x.city ? ', ' + e(x.city) : ''} · ${gdFacts(x)}</span>${gdBody(x)}`, x.units ? `${n(x.units)} sold` : ''),
+    row: (x) => (x.kind === 'P' ? li([x.date, 'civil penalty'], `<b>${e(x.date)}</b> · <span class="hot">civil penalty</span><br><span class="muted-s">settled with the Consumer Product Safety Commission · ${gdUrl(x)}</span>`, usd(x.fine))
+      : li([...gdText(x), ...inSt(x)], `<b>${e(x.what || 'product')}</b><br><span class="muted-s">${e(x.date)} · ${x.kind === 'N' ? (GT[x.role] || 'vehicle') + ' recall' : 'product recall'}${x.state ? ` · ${x.city ? e(x.city) + ', ' : ''}${at(x)}` : ''} · ${gdFacts(x)}</span>${gdBody(x)}`, x.units ? `${n(x.units)} ${x.kind === 'N' ? 'affected' : 'sold'}` : '')),
+    county: (k) => (k.goods_total ? [`Product recalls (${n(k.goods_total)})`, `Consumer products recalled by companies with an office here. In ${n(k.goods_deadly)}, the notice warns of a risk of death. The product may have been made and sold somewhere else. ${gdNote()} Car recalls give no address, so they show only on company pages.${k.goods_private ? ` ${pl(k.goods_private, 'has', 'have')} no name that is plainly a company’s, so it isn’t shown.` : ''}`] : ''),
+    company: (r, NAMED) => [`Product and car recalls (${n(r.recalls + r.cars)})`, `${r.recalls ? `${pl(r.recalls, 'product recall')} naming a company ${NAMED}; in ${n(r.deadly)}, the notice warns of a risk of death. ` : ''}${r.cars ? `${pl(r.cars, 'recall')} of vehicles, parts, tires or child seats by a company with this name: ${n(r.asked)} after the safety agency stepped in, and ${n(r.stop)} that told owners to stop driving or park outside. ` : ''}${r.penalties ? `${pl(r.penalties, 'civil penalty', 'civil penalties')} (${usd(r.fine)}) in settlements with the Consumer Product Safety Commission. ` : ''}${gdNote()}`],
+    lede: (r, who) => `Federal recall records name ${who}: ${H.andList([r.recalls ? pl(r.recalls, 'product recall') : '', r.cars ? pl(r.cars, 'vehicle or equipment recall') : '', r.penalties ? pl(r.penalties, 'civil penalty', 'civil penalties') : ''].filter(Boolean))} since ${e(st('goods').first || '')}. `,
+    strip: (r) => [...(r.recalls ? [[n(r.recalls), 'product recalls'], [n(r.deadly), 'warn of a risk of death']] : []), ...(r.cars ? [[n(r.cars), 'vehicle and equipment recalls'], [n(r.stop), 'said stop driving or park outside']] : []), ...(r.penalties ? [[usd(r.fine), 'product safety penalties']] : [])],
+    cover: 'product and car recalls', has: 'Product recalls by this legal name', none: 'Product recalls: none found under this exact legal name in the states above. Car recalls give no address, so they are only on pages that are a name alone',
+    countyHas: 'Product recalls by companies with an office here', countyNone: 'Product recalls: none by a company with an office here',
+    sums: ['recalls', 'cars', 'deadly', 'stop', 'asked', 'penalties', 'fine'], order: (x) => (x.viol ? 0 : 1),
+    by: { goods: ['Food, products and cars', 'Product recalls', 'consumer product recalls by companies based there, last 10 years', ['cpsc'], 0] },
+    mix: { goods: 'Counted where the company’s office is, not where the product was sold. Car recalls aren’t in it.' },
+    filters: [[1, 'Products', (x) => x.kind === 'C'], [1, 'Vehicles and parts', (x) => x.kind === 'N'], [1, 'Penalties', (x) => x.kind === 'P'], [2, 'Risk of death', (x) => x.deadly > 0], [3, 'Don’t drive or park outside', (x) => !!x.warn], [4, '100,000 or more', (x) => x.units >= 1e5], [5, 'Last 3 years', (x) => x.date >= ago(3)]],
+  };
+  // FTC consent orders (collector/trade.py)
+  const TK = { A: 'unfair competition', U: 'unfair or misleading to customers' };
+  const trNote = () => `From the notices the Federal Trade Commission (FTC) must publish in the Federal Register before an order is final, since ${e(st('trade').first || '')}. A consent order settles the FTC’s claims; the company usually doesn’t admit it broke the law. Cases the FTC took to court aren’t included.`;
+  const trade = {
+    sub: 'tr', letter: 'Q', label: 'FTC orders', caps: 'FEDERAL TRADE COMMISSION', word: (v) => pl(v, 'FTC order'), src: ['ftc_orders'],
+    any: () => 0,
+    li: () => '',
+    row: (x) => li([x.date, TK[x.kind], x.docket], `<b>${e(x.date)}</b> · consent order over claims of conduct ${x.kind === 'A' ? 'that hurt competition' : 'that was unfair or misleading to customers'}<br><span class="muted-s">${x.url ? `<a href="${e(x.url)}" target="_blank" rel="noopener">read the notice ↗</a>` : ''}</span>`, x.docket ? `file ${e(x.docket)}` : ''),
+    county: () => '',
+    company: (r) => [`FTC consent orders (${n(r.orders)})`, `${pl(r.orders, 'order')} naming a company with this name: ${H.andList([r.compete ? `${n(r.compete)} over competition, mergers included` : '', r.deceive ? `${n(r.deceive)} over treatment of customers` : ''].filter(Boolean))}. ${trNote()}`],
+    lede: (r, who) => `The Federal Trade Commission proposed ${pl(r.orders, 'consent order')} with ${who} since ${e(st('trade').first || '')}. `,
+    strip: (r) => [[n(r.orders), 'FTC consent orders']],
+    cover: 'FTC consent orders', has: 'FTC consent orders with this legal name', none: 'FTC consent orders: the notices give no address, so they are only on pages that are a name alone',
+    countyHas: '', countyNone: 'FTC consent orders: the notices give no address, so they show only on company pages',
+    sums: ['orders', 'compete', 'deceive'], order: () => 0, by: {}, mix: {},
+    filters: [[1, 'Competition and mergers', (x) => x.kind === 'A'], [1, 'Treatment of customers', (x) => x.kind === 'U'], [2, 'Last 3 years', (x) => x.date >= ago(3)]],
+  };
+  // State environmental orders (collector/stateorders.py)
+  const SN = { TX: 'the Texas Commission on Environmental Quality', CT: 'Connecticut’s Department of Energy and Environmental Protection', DE: 'Delaware’s Department of Natural Resources and Environmental Control' };
+  const seNote = () => `From the state agencies’ own lists, ${e(st('state').first || '')} to ${e(st('state').as_of || '')}. Only Texas, Connecticut and Delaware are in it so far. Many orders are settlements in which the company doesn’t admit it broke a rule.`;
+  const seBody = (x) => `${x.about ? ` · ${e(x.about)}` : ''}${x.url ? ` · <a href="${e(x.url)}" target="_blank" rel="noopener">read the order ↗</a>` : x.docket ? ` · docket ${e(x.docket)}` : ''}`;
+  const seFine = (x) => `${x.fine ? usd(x.fine) : x.fine === 0 ? 'no penalty' : 'penalty not in the list'}${x.pay != null && x.pay < x.fine ? `<br>${usd(x.pay)} payable` : ''}`;
+  const seWhat = (x) => (x.what === 'J' ? '<span class="hot">court judgment</span>' : 'state order');
+  const state = {
+    sub: 'se', letter: 'a', label: 'State environmental orders', caps: 'STATE ENVIRONMENTAL', word: (v) => pl(v, 'state order'), src: ['state_tx', 'state_txj', 'state_ct', 'state_ct1', 'state_de'],
+    any: (k) => k.state_total,
+    li: (x) => li([x.date, x.name, x.city, x.about, x.docket], `<b>${x.page ? H.famLink(x.page, x.name) : e(x.name)}</b>${x.city ? ` <span class="muted-s">${e(x.city)}</span>` : ''}<br><span class="muted-s">${e(x.date)} · ${seWhat(x)}${seBody(x)}</span>`, seFine(x)),
+    row: (x) => li([x.date, x.about, x.docket, ...inSt(x)], `<b>${e(x.date)}</b> · ${seWhat(x)}<br><span class="muted-s">${x.city ? e(x.city) + ', ' : ''}${at(x)}${seBody(x)}</span>`, seFine(x)),
+    county: (k, c) => (k.state_total ? [`State environmental orders (${n(k.state_total)})`, `Orders by ${SN[c.state] || 'the state’s environmental agency'}${k.state_fines ? `, with ${usd(k.state_fines)} in penalties assessed where the list gives an amount` : ''}${k.state_judgments ? `; ${pl(k.state_judgments, 'is a court judgment', 'are court judgments')}` : ''}.${k.state_private ? ` ${n(k.state_private)} ${k.state_private === 1 ? 'names' : 'name'} what may be a person, so the name isn’t shown.` : ''} An order that covers several counties isn’t counted here. ${seNote()}`] : ''),
+    company: (r, NAMED) => [`State environmental orders (${n(r.orders + r.judgments)})`, `${pl(r.orders, 'order')}${r.judgments ? ` and ${pl(r.judgments, 'court judgment')}` : ''} against a company ${NAMED}${r.fine ? `, with ${usd(r.fine)} in penalties assessed where the list gives an amount. Some of it may have been deferred or spent on local projects instead` : '; the list gives no penalty amounts for these'}. ${seNote()}`],
+    lede: (r, who) => `State environmental agencies name ${who} in ${pl(r.orders + r.judgments, 'order or judgment', 'orders and judgments')} since ${e(st('state').first || '')}${r.fine ? `, with ${usd(r.fine)} in penalties` : ''}. `,
+    strip: (r) => [[n(r.orders + r.judgments), 'state environmental orders'], ...(r.fine ? [[usd(r.fine), 'state penalties assessed']] : [])],
+    cover: 'state environmental orders', has: 'State environmental orders by this legal name (Texas, Connecticut and Delaware)', none: 'State environmental orders: none found under this exact legal name in Texas, Connecticut or Delaware; other states aren’t collected yet',
+    countyHas: 'State environmental orders', countyNone: 'State environmental orders: none here, or this state’s aren’t collected yet (only Texas, Connecticut and Delaware are)',
+    sums: ['orders', 'judgments', 'fine'], order: () => 0,
+    by: { state_orders: ['Environment', 'State environmental orders', 'environmental orders by the state’s own agency, last 10 years', ['state_tx', 'state_ct', 'state_de'], 0], state_fines: ['Environment', 'State environmental penalties', 'dollars in environmental penalties the state assessed, last 10 years', ['state_tx', 'state_ct', 'state_de'], 0, 1] },
+    mix: { state_orders: 'Only Texas, Connecticut and Delaware.', state_fines: 'Only Texas, Connecticut and Delaware.' },
+    filters: [[1, 'Court judgments', (x) => x.what === 'J'], [2, '$10,000 or more', (x) => x.fine >= 1e4], [3, 'Last 3 years', (x) => x.date >= ago(3)]],
+  };
+  // SEC cases (collector/seccases.py)
+  const scNote = () => `From the SEC’s own lists of litigation releases and administrative proceedings, ${e(st('seccase').first || '')} to ${e(st('seccase').as_of || '')}. The lists don’t say what the case was about or how it ended; the linked release does. Many cases settle without the company admitting anything, and some are only about missing reports.`;
+  const seccase = {
+    sub: 'sc', letter: 'c', label: 'SEC cases', caps: 'SEC CASES', word: (v) => pl(v, 'SEC case'), src: ['seccase_l', 'seccase_a'],
+    any: () => 0,
+    li: () => '',
+    row: (x) => li([x.date, x.file], `<b>${e(x.date)}</b> · ${x.kind === 'L' ? 'case in federal court' : 'SEC proceeding'}<br><span class="muted-s">${x.url ? `<a href="${e(x.url)}" target="_blank" rel="noopener">read the ${x.releases > 1 ? 'newest ' : ''}release ↗</a>` : ''}${x.releases > 1 ? ` · ${n(x.releases)} releases` : ''}</span>`, e(x.file || '')),
+    county: () => '',
+    company: (r) => [`SEC cases (${n(r.cases)})`, `${pl(r.cases, 'case')} naming a company with this name: ${H.andList([r.court ? `${n(r.court)} in federal court` : '', r.admin ? `${n(r.admin)} before the Securities and Exchange Commission (SEC) itself` : ''].filter(Boolean))}. ${scNote()}`],
+    lede: (r, who) => `The Securities and Exchange Commission’s case lists name ${who} in ${pl(r.cases, 'case')} since ${e(st('seccase').first || '')}. `,
+    strip: (r) => [[n(r.cases), 'SEC cases']],
+    cover: 'SEC cases', has: 'SEC cases with this legal name', none: 'SEC cases: the lists give no address, so they are only on pages that are a name alone',
+    countyHas: '', countyNone: 'SEC cases: the lists give no address, so they show only on company pages',
+    sums: ['cases', 'court', 'admin'], order: () => 0, by: {}, mix: {},
+    filters: [[1, 'In court', (x) => x.kind === 'L'], [1, 'SEC proceedings', (x) => x.kind === 'A'], [2, 'Last 3 years', (x) => x.date >= ago(3)]],
+  };
+  // Meat, poultry and egg plants (collector/meat.py)
+  const MD = { M: 'meat slaughter', P: 'poultry slaughter', m: 'meat processing', p: 'poultry processing', e: 'egg products', f: 'catfish processing' };
+  const MS = { L: 'large (500 workers or more)', S: 'small (10 to 499 workers)', V: 'very small (fewer than 10 workers)' };
+  const MK = [0, 'under 1,000', '1,000 to 10,000', '10,000 to 100,000', '100,000 to 10 million', '10 million or more'];
+  const MM = [0, 'under 10,000', '10,000 to 100,000', '100,000 to 1 million', '1 to 10 million', '10 million or more'];
+  const MG = { C: 'whole chickens', P: 'chicken parts', G: 'ground chicken', T: 'whole turkeys', U: 'ground turkey' };
+  const mpDoes = (x) => [...(x.does || '')].map((k) => MD[k]).filter(Boolean);
+  const mpNote = () => `From USDA’s list of plants under federal inspection, ${e(st('meat').as_of || '')}. Plants inspected only by a state aren’t in it. Salmonella grades cover ${e(st('meat').graded_from || '')} to ${e(st('meat').graded_to || '')}; most plants don’t get one.`;
+  const mpGrades = (x) => { const g = (x.grades || '').match(/[A-Z]\d/g) || []; return g.length ? `<br>Salmonella grade: ${g.map((v) => { const t = `${MG[v[0]]} ${v[1]}`; return v[1] === '3' ? `<span class="hot">${t}, over USDA’s limit</span>` : t; }).join(' · ')}` : ''; };
+  const mpBody = (x) => `${[MS[x.size], ...mpDoes(x)].filter(Boolean).join(' · ')}${x.kills ? ` · ${MK[x.kills]} animals a year` : ''}${x.makes ? ` · ${MM[x.makes]} pounds of product a month` : ''}${mpGrades(x)}`;
+  const meat = {
+    sub: 'mp', letter: 'b', label: 'Meat and poultry plants', caps: 'MEAT AND POULTRY PLANTS', word: (v) => pl(v, 'meat or poultry plant'), src: ['fsis_mpi', 'fsis_more'],
+    any: (k) => k.meat_total,
+    li: (x) => li([x.name, x.city, x.id, ...mpDoes(x)], `<b>${x.page ? H.famLink(x.page, x.name) : e(x.name)}</b>${x.city ? ` <span class="muted-s">${e(x.city)}</span>` : ''}<br><span class="muted-s">${mpBody(x)}</span>`, `plant ${e(x.id)}`),
+    row: (x) => li([x.city, x.id, ...mpDoes(x), ...inSt(x)], `<b>${x.city ? e(x.city) + ', ' : ''}${at(x)}</b><br><span class="muted-s">${mpBody(x)}</span>`, `plant ${e(x.id)}`),
+    county: (k) => (k.meat_total ? [`Meat and poultry plants (${n(k.meat_total)})`, `Plants that slaughter or process meat, poultry, eggs or catfish under federal inspection: ${n(k.meat_slaughter)} slaughter animals and ${n(k.meat_large)} ${k.meat_large === 1 ? 'has' : 'have'} 500 workers or more.${k.meat_graded ? ` USDA grades ${n(k.meat_graded)} on Salmonella; ${n(k.meat_over)} ${k.meat_over === 1 ? 'is' : 'are'} over its limit for at least one product.` : ''}${k.meat_private ? ` ${pl(k.meat_private, 'has', 'have')} no name that is plainly a company’s, so it isn’t shown.` : ''} ${mpNote()}`] : ''),
+    company: (r, NAMED) => [`Meat and poultry plants (${n(r.plants)})`, `Plants under federal inspection ${NAMED}: ${n(r.plants)}, of which ${n(r.slaughter)} slaughter animals.${r.over ? ` ${n(r.over)} ${r.over === 1 ? 'is' : 'are'} over USDA’s Salmonella limit for at least one product.` : ''} ${mpNote()}`],
+    lede: (r, who) => `USDA inspects ${pl(r.plants, 'meat, poultry or egg plant')} run by ${who}${r.over ? `, ${n(r.over)} of them over its Salmonella limit` : ''}. `,
+    strip: (r) => [[n(r.plants), 'meat and poultry plants'], ...(r.over ? [[n(r.over), 'over the Salmonella limit']] : [])],
+    cover: 'meat and poultry plants', has: 'Meat, poultry and egg plants run by this legal name', none: 'Meat and poultry plants: none found under this exact legal name in the states above',
+    countyHas: 'Meat, poultry and egg plants', countyNone: 'Meat and poultry plants: none under federal inspection here',
+    sums: ['plants', 'slaughter', 'over'], order: (x) => (x.worst === 3 ? 0 : x.size === 'L' ? 1 : 2),
+    by: { meat: ['Food, products and cars', 'Meat and poultry plants', 'meat, poultry and egg plants under federal inspection', ['fsis_mpi'], 0], meat_over: ['Food, products and cars', 'Plants over the Salmonella limit', 'plants over USDA’s Salmonella limit for at least one product', ['fsis_more'], 0] },
+    mix: { meat: 'Plants inspected only by a state aren’t in it.', meat_over: 'USDA grades only some poultry plants.' },
+    filters: [[1, 'Slaughter', (x) => /[MP]/.test(x.does || '')], [1, 'Over the Salmonella limit', (x) => x.worst === 3], [2, '500 workers or more', (x) => x.size === 'L'], [3, 'Poultry', (x) => /[Pp]/.test(x.does || '')], [3, 'Meat', (x) => /[Mm]/.test(x.does || '')]],
+  };
+  return { rail, truck, labor, health, recall, goods, trade, state, seccase, meat, bank, ban, nonprofit, raise, court };
 };

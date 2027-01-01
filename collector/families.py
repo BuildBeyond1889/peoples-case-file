@@ -229,6 +229,11 @@ LABOR = {'osha': ('insp', 'date', ('viol', 'serious', 'willful', 'repeat', 'open
          'raise': ('id', 'date', ('raises', 'sold', 'insiders')),      # private fundraising (SEC Form D): one row per offering
          'bank': ('id', 'date', ('banks', 'orders', 'fine', 'complaints', 'late', 'paid')),      # banks and lenders: one row per bank, order, and company's complaint totals
          'recall': ('id', 'date', ('recalls', 'serious', 'letters', 'open')),      # FDA recalls and warning letters: one row each
+         'goods': ('id', 'date', ('recalls', 'cars', 'deadly', 'stop', 'asked', 'penalties', 'fine')),      # product and car recalls, product safety penalties: one row each
+         'trade': ('id', 'date', ('orders', 'compete', 'deceive')),      # FTC consent orders: one row each
+         'state': ('id', 'date', ('orders', 'judgments', 'fine')),      # state environmental orders: one row each
+         'seccase': ('id', 'date', ('cases', 'court', 'admin')),      # SEC cases: one row each
+         'meat': ('id', 'date', ('plants', 'slaughter', 'over')),      # meat, poultry and egg plants: one row each
          'pipe': ('id', 'date', ('spills', 'sig', 'killed', 'hurt', 'bbl', 'cost', 'cases', 'fine', 'miles', 'services')),      # pipelines (PHMSA): one row per accident, enforcement case and state gas system
          'care': ('ccn', 'fined', ('harm', 'ij', 'fined', 'abuse'))}       # nursing homes (Medicare): one row per home and company
 CARE_MAX = 400
@@ -299,8 +304,8 @@ def osha_link(rows, who, eco, words, rest=None, sect='osha'):
 
 
 def total(v):
-    """A sum; megawatts keep one decimal."""
-    s = sum(v)
+    """A sum; megawatts keep one decimal. An amount the record doesn't give adds nothing."""
+    s = sum(x or 0 for x in v)
     return round(s, 1) if isinstance(s, float) else s
 
 

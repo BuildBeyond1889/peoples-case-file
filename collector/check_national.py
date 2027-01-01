@@ -32,7 +32,7 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
 PHONE = re.compile(r'(?<!\d)(?:\(\d{3}\)\s?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 DROP_LIMIT = 0.10
-WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'), ('wage', 'cases'), ('care', 'homes'), ('nuke', 'sites'), ('plant', 'plants'), ('pipe', 'incidents'), ('rail', 'trains'), ('truck', 'crashes'), ('labor', 'charges'), ('health', 'total'), ('recall', 'recalls'), ('bank', 'banks'), ('bank', 'occ'), ('ban', 'health'), ('nonprofit', 'total'), ('nonprofit', 'big'), ('raise', 'raises'), ('court', 'suits'))
+WATCH = (('epa', 'listed'), ('mines', 'mines'), ('tri', 'facilities'), ('water', 'placed'), ('ej', 'block_groups'), ('osha', 'inspections'), ('wage', 'cases'), ('care', 'homes'), ('nuke', 'sites'), ('plant', 'plants'), ('pipe', 'incidents'), ('rail', 'trains'), ('truck', 'crashes'), ('labor', 'charges'), ('health', 'total'), ('recall', 'recalls'), ('bank', 'banks'), ('bank', 'occ'), ('ban', 'health'), ('nonprofit', 'total'), ('nonprofit', 'big'), ('raise', 'raises'), ('court', 'suits'), ('goods', 'recalls'), ('goods', 'cars'), ('trade', 'orders'), ('state', 'orders'), ('seccase', 'releases'), ('meat', 'plants'))
 
 
 def strings(v):
