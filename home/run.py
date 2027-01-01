@@ -8,7 +8,7 @@
 Data stays out of the main branch: sec-data is a single-commit branch replaced every run.
 The daily site build (build.yml) copies it into site/sec/.
 """
-import configparser, os, shutil, subprocess, sys
+import configparser, gzip, json, os, shutil, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REMOTE = 'https://github.com/BuildBeyond1889/peoples-case-file.git'
@@ -17,6 +17,40 @@ REMOTE = 'https://github.com/BuildBeyond1889/peoples-case-file.git'
 def git(*a, cwd=REPO, check=True):
     print('> git', ' '.join(a), flush=True)
     return subprocess.run(['git', *a], cwd=cwd, check=check)
+
+
+def readable(b, gz):
+    try:
+        json.loads(gzip.decompress(b) if gz else b)
+        return True
+    except (ValueError, OSError, EOFError):
+        return False
+
+
+def repair(pub):
+    """Every data file must be readable before it is published: one blank file stops every build of the site (Dec 27, 2026).
+    A bad one is put back as last published; if that is bad too, it is left out. -> (put back, left out)"""
+    back, out = [], []
+    for d, _, files in os.walk(os.path.join(pub, 'sec')):
+        for n in files:
+            p = os.path.join(d, n)
+            if n.endswith('.part'):
+                os.remove(p)
+            if not n.endswith(('.json', '.json.gz')):
+                continue
+            with open(p, 'rb') as fh:
+                if readable(fh.read(), n.endswith('.gz')):
+                    continue
+            rel = os.path.relpath(p, pub).replace(os.sep, '/')
+            old = subprocess.run(['git', 'show', 'HEAD:' + rel], cwd=pub, capture_output=True)
+            if old.returncode == 0 and readable(old.stdout, n.endswith('.gz')):
+                with open(p, 'wb') as fh:
+                    fh.write(old.stdout)
+                back.append(rel)
+            else:
+                os.remove(p)
+                out.append(rel)
+    return back, out
 
 
 def main():
@@ -37,6 +71,8 @@ def main():
     git('config', 'user.email', 'BuildBeyond1889@users.noreply.github.com', cwd=pub)
     git('config', 'core.autocrlf', 'false', cwd=pub)
     open(os.path.join(pub, 'README.md'), 'w').write('Data branch: SEC public-company records built by home/sec_national.py. Replaced every run. Code lives on main.\n')
+    back, out = repair(pub)
+    print(f'Unreadable files: {len(back)} put back as last published, {len(out)} left out', *back, *out, flush=True)
     if subprocess.run(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=pub, capture_output=True).returncode == 0:
         git('checkout', '-q', '--orphan', 'next', cwd=pub)
     git('add', '-A', cwd=pub)

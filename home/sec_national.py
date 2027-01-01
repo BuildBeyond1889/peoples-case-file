@@ -83,14 +83,40 @@ _last = [0.0]
 STATS = {'requests': 0, 'cached': 0, 'failed': 0}
 
 
+def save(path, data):
+    """All of the file or none of it: a power cut mid-save must not leave a blank one behind."""
+    with open(path + '.part', 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + '.part', path)
+
+
+def saved(path):
+    """A document from the archive -> (bytes, meta), or (None, None) if a power cut left it blank or cut short."""
+    with open(path, 'rb') as f:
+        body = f.read()
+    try:
+        meta = {}
+        if os.path.exists(path + '.json'):
+            with open(path + '.json', encoding='utf-8') as f:
+                meta = json.load(f)
+    except ValueError:
+        return None, None
+    good = hashlib.sha256(body).hexdigest() == meta['sha256'] if 'sha256' in meta else bool(body.strip(b'\0'))
+    return (body, meta) if good else (None, None)
+
+
 def fetch(url, cache=True, tries=5):
     """GET a SEC URL. Cached copies live under RAW (that cache IS the archive). Returns (bytes, meta) or (None, None)."""
     key = re.sub(r'[^A-Za-z0-9._-]+', '_', url.split('://', 1)[1])[-180:]
     path = os.path.join(RAW, key[:2], key)
     if cache and os.path.exists(path):
-        STATS['cached'] += 1
-        meta = json.load(open(path + '.json')) if os.path.exists(path + '.json') else {}
-        return open(path, 'rb').read(), meta
+        body, meta = saved(path)
+        if body is not None:
+            STATS['cached'] += 1
+            return body, meta
+        log(f'  the saved copy is damaged, asking again: {url[:90]}')
     for i in range(tries):
         wait = 0.125 - (time.time() - _last[0])   # stay at or under 8 requests a second (SEC allows 10)
         if wait > 0:
@@ -106,8 +132,8 @@ def fetch(url, cache=True, tries=5):
             meta = {'url': url, 'pulled': TODAY, 'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body)}
             if cache:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                open(path, 'wb').write(body)
-                json.dump(meta, open(path + '.json', 'w'))
+                save(path, body)
+                save(path + '.json', json.dumps(meta).encode())
             return body, meta
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -459,10 +485,10 @@ def sec_date(s):
 # ---------------------------------------------------------------- output
 def write_if_changed(path, obj):
     data = json.dumps(obj, ensure_ascii=False, separators=(',', ':'), sort_keys=True)
-    if os.path.exists(path) and open(path, encoding='utf-8').read() == data:
+    if os.path.exists(path) and open(path, encoding='utf-8', errors='replace').read() == data:
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, 'w', encoding='utf-8').write(data)
+    save(path, data.encode('utf-8'))
     return True
 
 
