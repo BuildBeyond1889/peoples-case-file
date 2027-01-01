@@ -214,6 +214,16 @@ class PublishCheck(unittest.TestCase):
         prev = {'stats': {'epa': {'listed': 2000}}}
         self.assertTrue(any('dropped' in p for p in C.check(self.d, prev, today='2026-12-19')))
 
+    def test_new_year(self):
+        """Labor charges and recalls on Jan 1, 2027: the oldest year left the window."""
+        labor, recall = {'first': '2021', 'as_of': '2026-12-23'}, {'first': '2016', 'as_of': '2026-12-03'}
+        self.assertLess(1 - 77686 / 89867, C.drop_limit(labor, dict(labor, first='2022')))
+        self.assertLess(1 - 17703 / 20022, C.drop_limit(recall, dict(recall, first='2017')))
+        self.assertLess(C.drop_limit(labor, dict(labor, first='2022')), .28)          # a real loss still stops it
+        self.assertEqual(C.drop_limit(labor, dict(labor, first='2025')), C.drop_limit(labor, dict(labor, first='2022')))
+        for a, b in ((labor, labor), ({}, labor), (labor, {}), ({'first': '2023q3', 'as_of': '2026-09-30'},) * 2):
+            self.assertEqual(C.drop_limit(a, b), C.DROP_LIMIT)
+
     def test_contact_column_blocked(self):
         self.meta['cols']['water'] = N.WATER_COLS + ['admin_name']
         json.dump(self.meta, open(os.path.join(self.d, 'meta.json'), 'w'))

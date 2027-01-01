@@ -56,6 +56,8 @@ def month(ym):
     page = get('/advanced-search?' + urllib.parse.urlencode({'foia_report_type': 'c_case_report', 'from_date': f'{ym}-01', 'to_date': f'{ym}-{last}'}), tok)
     b = re.search(r'data-typeofreport="([^"]+)" data-cacheid="([^"]+)"', page)
     if not b:
+        if ym == N.TODAY[:7]:                                    # the first days of a month: nothing filed yet, so nothing to download
+            return None, 0
         raise RuntimeError('the download button is gone from the page')
     d = json.loads(get(f'/nlrb-downloads/start-download/{b[1]}/{b[2]}/{tok}', tok))['data']
     if f'{m:02d}/01/{y}' not in d['name'] or not 0 < d['total'] < 20000:
@@ -100,6 +102,9 @@ def main(argv):
             break
         t = time.time()
         rows, total = month(ym)
+        if rows is None:
+            N.log(ym, 'nothing in it yet')
+            continue
         with gzip.GzipFile(path(ym) + '.part', 'wb', mtime=0) as fh:
             fh.write(json.dumps({'read': N.TODAY, 'in_file': total, 'cols': COLS, 'rows': rows}, separators=(',', ':'), ensure_ascii=False).encode('utf-8'))
         os.replace(path(ym) + '.part', path(ym))

@@ -47,6 +47,14 @@ def strings(v):
             yield from strings(x)
 
 
+def drop_limit(was, now):
+    """How far a count may fall: 10%, plus the years that left a section's fixed window. Each January 1 its oldest year goes all at once."""
+    a, b, end = (str(x or '')[:4] for x in (was.get('first'), now.get('first'), now.get('as_of')))
+    if not (a.isdigit() and b.isdigit() and end.isdigit()) or not a < b <= end:
+        return DROP_LIMIT
+    return DROP_LIMIT + min(1, int(b) - int(a)) / (int(end) - int(a) + 1)      # one year at most: more is no new year, and must be looked at
+
+
 def check(nat, prev_meta=None, today=None):
     probs = []
     import datetime as dt
@@ -251,10 +259,10 @@ def check(nat, prev_meta=None, today=None):
         probs.append(f'{len(idx["rows"]) - files} county file(s) missing')
     if prev_meta:
         for sect, key in WATCH:
-            was = (prev_meta.get('stats', {}).get(sect) or {}).get(key)
-            now = (meta.get('stats', {}).get(sect) or {}).get(key)
-            if was and (now or 0) < was * (1 - DROP_LIMIT):
-                probs.append(f'{sect}.{key} dropped from {was} to {now} (more than {int(DROP_LIMIT * 100)}%)')
+            a, b = prev_meta.get('stats', {}).get(sect) or {}, meta.get('stats', {}).get(sect) or {}
+            was, now, most = a.get(key), b.get(key), drop_limit(a, b)
+            if was and (now or 0) < was * (1 - most):
+                probs.append(f'{sect}.{key} dropped from {was} to {now} (more than {most * 100:.0f}%)')
     print(f'National check: {files} county files; rows {totals}')
     return probs
 

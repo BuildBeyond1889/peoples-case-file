@@ -11,6 +11,15 @@ def raw(case='09-CA-1', name='Acme Foods, Inc.', city='Harlan', reason='', close
 
 
 class Labor(unittest.TestCase):
+    def test_empty_new_month(self):
+        get, P.get = P.get, lambda *a: '<p>No results</p>'
+        try:
+            self.assertEqual(P.month(P.N.TODAY[:7]), (None, 0))
+            with self.assertRaises(RuntimeError):                 # an older month is never empty: the page has changed
+                P.month('2024-05')
+        finally:
+            P.get = get
+
     def test_trim(self):
         x = P.trim(raw())
         self.assertEqual([x[k] for k in P.COLS], ['09-CA-1', 'Acme Foods, Inc.', 'Harlan', 'KY', '2026-06-01', '', 'Open', '', 1200, ['8(a)(3) Discharge (Including Layoff)', '8(a)(5) Refusal to Furnish Information']])
