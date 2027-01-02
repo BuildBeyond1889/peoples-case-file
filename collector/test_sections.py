@@ -24,6 +24,17 @@ class Sections(unittest.TestCase):
         self.assertEqual(len({v[0] for v in SECT.values()}), len(SECT))
         self.assertLessEqual(set(SECT), set(families.LABOR))
 
+    def test_company_page_words(self):
+        """Every kind of record in sect.js has its line for the short version of a company page, and a place in the order of topics."""
+        with open(os.path.join(SITE, 'sect.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        with open(os.path.join(SITE, 'nat.js'), encoding='utf-8') as fh:
+            order = re.findall(r"'(\w+)'", re.search(r'const ORDER = \[(.*)\];', fh.read())[1])
+        kinds = re.findall(r"^  const (\w+) = \{\n    sub: '", js, re.M)
+        self.assertEqual(len(kinds), len(re.findall(r"^    sub: '", js, re.M)))
+        self.assertEqual(len(kinds), len(re.findall(r'^    top: \(r\) => \[', js, re.M)))
+        self.assertLessEqual(set(kinds), set(order))
+
     def test_name_only_section(self):
         """A section without county files still gets its folder, and the page-linking step gets through it."""
         with tempfile.TemporaryDirectory() as d:

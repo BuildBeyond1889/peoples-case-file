@@ -359,4 +359,5 @@ One line in `collector/sections.py`, a collector like `rail.py`, its line in `fa
 ## Filters (2026-12-26)
 
 - **Lists:** `QF` in `site/nat.js` and `filters` in `site/sect.js`: `[group, label, test]`. Same group is "or", different groups are "and". Company lists hold up to 500 rows (`OSHA_MAX`, `ROWS_MAX`).
+- **Company page (Jan 2 2027):** a short version (up to 5 lines), then topics that open, most serious first. `companyPart` in `site/nat.js` lists the topics, `brief` writes each one's line and its candidates for the short version (`[weight, big figure, words, 1 if red]`), and a kind in `sect.js` needs `top` for the same; `ORDER` is the order after that. The caveats are the topic's note, behind “What this does and doesn’t mean”. Joined records that list the same inspection, wage case, EPA site or EPA case show it once, with totals recounted from the rows (only when every list is whole).
 - **Search:** each page's record kinds are letters (`osha_companies.HAS`) in `search.json`, `names.json` and `ws/`.
